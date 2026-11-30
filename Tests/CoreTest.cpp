@@ -160,6 +160,30 @@ static void testStretch()
         CHECK (std::abs (crossings * 2 - 880) < 20, "pitch: +12 st doubles the frequency");
     }
 
+    // Timing: every hit must start where its slice marker will be (source position x ratio).
+    for (const auto& [ratio, semis] : std::initializer_list<std::pair<double, float>> {
+             { 0.75, 0.f }, { 0.95, 0.f }, { 1.002, 0.f }, { 1.05, 0.f }, { 1.25, 0.f }, { 1.0, 3.f }, { 1.05, -2.f } })
+    {
+        auto out = stretchAndShift (*loop, ratio, semis);
+        if (out == nullptr) continue;
+        double worst = 0.0, sum = 0.0;
+        for (int h = 1; h < 8; ++h)
+        {
+            const int expected = juce::roundToInt (h * loop->length() / 8 * ratio);
+            const int from = expected - (int) (0.05 * kTestSr);
+            float peak = 0.f;
+            for (int i = from; i < expected + (int) (0.05 * kTestSr); ++i)
+                peak = juce::jmax (peak, std::abs (out->audio.getSample (0, i)));
+            int onset = from;
+            while (std::abs (out->audio.getSample (0, onset)) < 0.25f * peak) ++onset;
+            const double ms = (onset - expected) * 1000.0 / kTestSr;
+            worst = juce::jmax (worst, std::abs (ms));
+            sum += ms;
+        }
+        std::printf ("stretch timing ratio %.3f, %+.0f st: mean %+.2f ms, worst %.2f ms\n", ratio, semis, sum / 7.0, worst);
+        CHECK (worst < 3.0, "stretch: hits land on their slice markers");
+    }
+
     auto a = stretchAndShift (*loop, 1.1, 2.f), b = stretchAndShift (*loop, 1.1, 2.f);
     bool same = a != nullptr && b != nullptr && a->length() == b->length();
     for (int i = 0; same && i < a->length(); ++i)
