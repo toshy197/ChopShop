@@ -244,6 +244,51 @@ static void testCellOps()
            "scales: list order, major and minor");
 }
 
+static void testInOrder()
+{
+    SharedProject sp;
+    load (sp, 0);                                     // 8 hits over one bar at 120 BPM: one every 2 steps
+    load (sp, 1, 4);
+    auto& p = sp.project.pattern;
+    auto refAt = [&] (int cell) { return pat::refOf (sp.project, p.cells[(size_t) cell]); };
+
+    sp.edit ([] (Project& pr) { pr.pattern.bars = 3; pr.pattern.cells[0].repeats = 4; pat::layOutInOrder (pr, 0); });
+    bool inPlace = p.cells.size() == 8 && p.bars == 1 && p.preset == -1;
+    for (int i = 0; inPlace && i < 8; ++i)
+        inPlace = p.cells[(size_t) i].start == 2 * i && p.cells[(size_t) i].length == 2 && refAt (i) == (SliceRef { 0, i })
+                  && p.cells[(size_t) i].repeats == 1;
+    CHECK (inPlace && wellFormed (sp.project), "in order: every slice at its place, length fits the loop");
+    CHECK (p.beatsPerBar == 4 && p.beatUnit == 4 && p.division == 16, "in order: grid and time signature untouched");
+
+    sp.edit ([] (Project& pr) { pat::layOutInOrder (pr, 1); });
+    CHECK (p.cells.size() == 4 && p.cells[1].start == 4 && refAt (3) == (SliceRef { 1, 3 }), "in order: the chosen loop");
+
+    sp.edit ([] (Project& pr) { pr.pattern.bars = 2; pr.pattern.lengthLocked = true; pat::layOutInOrder (pr, 0); });
+    CHECK (p.bars == 2 && p.cells.size() == 16 && p.cells[8].start == 16 && p.cells[8].pid == p.cells[0].pid,
+           "in order: a locked length is kept and filled by repeating the loop");
+    sp.edit ([] (Project& pr) { pr.pattern.lengthLocked = false; });
+
+    sp.edit ([] (Project& pr)
+    {
+        pat::layOutInOrder (pr, 1);
+        pr.pattern.cells[1].locked = true;            // slice 1 of loop 1 at steps 4..8
+        pat::layOutInOrder (pr, 0);
+    });
+    CHECK (p.cells.size() == 7 && p.cells[2].locked && refAt (2) == (SliceRef { 1, 1 }) && p.cells[3].start == 8
+               && refAt (3) == (SliceRef { 0, 4 }) && wellFormed (sp.project),
+           "in order: locked cells stay, slices under them are left out");
+    sp.edit ([] (Project& pr) { pr.pattern.cells[2].locked = false; });
+
+    sp.edit ([] (Project& pr) { pat::changeDivision (pr, 4); pat::layOutInOrder (pr, 0); });
+    bool ascending = p.cells.size() < 8 && ! p.cells.empty();
+    for (int i = 1; ascending && i < (int) p.cells.size(); ++i)
+        ascending = refAt (i).slice > refAt (i - 1).slice;
+    CHECK (ascending && wellFormed (sp.project), "in order: on a coarse grid, slices sharing a step are dropped");
+
+    sp.undo();
+    CHECK (p.division == 16, "in order: undoable");
+}
+
 static void testMarkersAndUndo()
 {
     SharedProject sp;
@@ -353,6 +398,7 @@ int main()
     testRandomise();
     testSliceStructure();
     testCellOps();
+    testInOrder();
     testMarkersAndUndo();
     testProcessed();
     testState();

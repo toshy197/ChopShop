@@ -124,6 +124,18 @@ int main (int argc, char** argv)
         root.closeOverlay();
         CHECK (cells.size() == 4 && view.pattern.preset == 0, "preset applied");
 
+        click (root.sequence.choose);
+        auto* presetPanel = dynamic_cast<ui::PresetPanel*> (root.overlay->content.get());
+        CHECK (presetPanel != nullptr && presetPanel->inOrder.isVisible(), "in order button");
+        if (presetPanel != nullptr) click (presetPanel->inOrder);              // one loop: no menu
+        root.closeOverlay();
+        bool ordered = cells.size() == view.loops[0].starts.size();
+        for (int i = 0; ordered && i < (int) cells.size(); ++i)
+            ordered = patterns::refOf (view, cells[(size_t) i]) == (SliceRef { 0, i });
+        CHECK (ordered, "in order lays out the loop's slices");
+        click (root.undo);
+        CHECK (cells.size() == 4 && view.pattern.preset == 0, "and undo brings the preset back");
+
         const float h = (float) grid.getHeight();
         auto mid = [&] (int cell, float x = 0.5f) { const auto r = grid.cellBounds (cell); return juce::Point<float> (r.getX() + r.getWidth() * x, h * 0.55f); };
 

@@ -16,6 +16,10 @@ juce::String presetName (int preset);
 std::vector<Cell> presetCells (int preset, const Pattern& shape);
 
 void applyPreset (Project&, int preset, juce::Random&);      // new rhythm and new slices
+// Every slice of loop `slot` in order, each at its own place in the loop, rounded to the current
+// grid. Sets the length to fit the loop unless it is locked, then repeats the loop to fill it.
+// Slices that round onto the same step as the next one are skipped. Locked cells stay.
+void layOutInOrder (Project&, int slot);
 void randomizeAll (Project&, juce::Random&);                 // preset + slices + maybe modifiers
 void randomizeSlices (Project&, juce::Random&);              // keeps rhythm and repetition structure
 

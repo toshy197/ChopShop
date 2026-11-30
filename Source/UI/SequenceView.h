@@ -538,8 +538,43 @@ struct PresetPanel : juce::Component
 {
     Context& ctx;
     int hover = -1;
+    Btn inOrder { "In order", {} };
     std::function<void()> done;
-    explicit PresetPanel (Context& c) : ctx (c) {}
+
+    explicit PresetPanel (Context& c) : ctx (c)
+    {
+        inOrder.setTooltip ("Every slice of a loop in its original place, on the current grid");
+        inOrder.isEnabledNow = [this] { return ctx.view.loadedCount() > 0; };
+        inOrder.onClick = [this] { chooseInOrder(); };
+        addAndMakeVisible (inOrder);
+    }
+
+    void layOutInOrder (int slot)
+    {
+        ctx.edit ([slot] (cs::Project& p) { pat::layOutInOrder (p, slot); });
+        if (done) done();
+    }
+
+    // With one loop it goes straight in; with more, a menu asks which.
+    void chooseInOrder()
+    {
+        juce::PopupMenu menu;
+        int only = -1, count = 0;
+        for (int i = 0; i < cs::kMaxLoops; ++i)
+            if (ctx.view.loops[(size_t) i].loaded())
+            {
+                menu.addItem (i + 1, ctx.view.loops[(size_t) i].name);
+                only = i;
+                ++count;
+            }
+        if (count == 1) return layOutInOrder (only);
+        if (count == 0) return;
+        const juce::Component::SafePointer<PresetPanel> self (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&inOrder),
+                            [self] (int result) { if (self != nullptr && result > 0) self->layOutInOrder (result - 1); });
+    }
+
+    void resized() override { inOrder.setBounds (getWidth() - 96, 2, 88, 20); }
 
     juce::Rectangle<int> item (int preset) const
     {

@@ -228,6 +228,58 @@ void applyPreset (Project& pr, int preset, juce::Random& rng)
     sanitize (p);
 }
 
+void layOutInOrder (Project& pr, int slot)
+{
+    if (slot < 0 || slot >= kMaxLoops || ! pr.loops[(size_t) slot].loaded()) return;
+    const auto& loop = pr.loops[(size_t) slot];
+    const int n = (int) loop.starts.size();
+    if (n == 0 || loop.tempo <= 0.0) return;
+    auto& p = pr.pattern;
+
+    // positions in grid steps, from the first slice, at the loop's own tempo
+    const double stepsPerSample = loop.tempo / 60.0 / loop.source->sampleRate / p.ppqPerStep();
+    const int first = loop.starts.front();
+    auto stepOf = [&] (int sample) { return juce::roundToInt ((sample - first) * stepsPerSample); };
+    const int loopSteps = juce::jmax (1, stepOf (loop.end));
+
+    if (! p.lengthLocked)
+        p.bars = juce::jlimit (1, 8, (loopSteps + p.stepsPerBar() - 1) / p.stepsPerBar());
+    const int total = p.totalSteps();
+
+    std::vector<Cell> kept;
+    for (auto& c : p.cells)
+        if (c.locked && c.start < total)
+            kept.push_back (c);
+
+    std::vector<int> pidOf ((size_t) n, -1);   // one pid per slice, shared by the repeats
+    auto result = kept;
+    for (int offset = 0; offset < total; offset += loopSteps)
+        for (int i = 0; i < n; ++i)
+        {
+            int a = offset + stepOf (loop.starts[(size_t) i]);
+            int b = juce::jmin (total, offset + (i + 1 < n ? stepOf (loop.starts[(size_t) i + 1]) : loopSteps));
+            if (a >= total) break;
+            for (auto& k : kept)                  // fit into the space between locked cells
+            {
+                if (k.endStep() <= a || k.start >= b) continue;
+                if (k.start <= a) a = k.endStep();
+                else b = k.start;
+            }
+            if (b <= a) continue;
+
+            if (pidOf[(size_t) i] < 0) pidOf[(size_t) i] = newPid (p, { slot, i });
+            Cell c;
+            c.start = a;
+            c.length = b - a;
+            c.pid = pidOf[(size_t) i];
+            result.push_back (c);
+        }
+
+    p.cells = std::move (result);
+    p.preset = -1;
+    sanitize (p);
+}
+
 void randomizeAll (Project& pr, juce::Random& rng)
 {
     auto& p = pr.pattern;
