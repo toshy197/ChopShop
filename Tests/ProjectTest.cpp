@@ -258,6 +258,15 @@ static void testInOrder()
         inPlace = p.cells[(size_t) i].start == 2 * i && p.cells[(size_t) i].length == 2 && refAt (i) == (SliceRef { 0, i })
                   && p.cells[(size_t) i].repeats == 1;
     CHECK (inPlace && wellFormed (sp.project), "in order: every slice at its place, length fits the loop");
+    bool offsets = true;                              // each slice starts 48 samples before its hit
+    for (auto& c : p.cells) offsets = offsets && c.offset <= 0.f && c.offset > -0.01f;
+    offsets = offsets && p.cells[0].offset == 0.f && p.cells[1].offset < 0.f;
+    CHECK (offsets, "in order: cells keep how far off the grid their slice is");
+    {
+        SharedProject copy;
+        copy.fromValueTree (sp.toValueTree());
+        CHECK (std::abs (copy.snapshot().pattern.cells[3].offset - p.cells[3].offset) < 1.0e-6f, "in order: offsets are saved");
+    }
     CHECK (p.beatsPerBar == 4 && p.beatUnit == 4 && p.division == 16, "in order: grid and time signature untouched");
 
     sp.edit ([] (Project& pr) { pat::layOutInOrder (pr, 1); });

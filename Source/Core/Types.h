@@ -81,6 +81,7 @@ struct SliceRef
 struct Cell
 {
     int start = 0, length = 1;    // grid steps
+    float offset = 0.0f;          // steps off the grid, -1..0.5: plays a slice where it sat in its loop
     int pid = -1;                 // index into Pattern::pids; -1 = empty (a locked gap)
     bool locked = false;
     float gate = 1.0f;            // 0..1 of the cell that sounds

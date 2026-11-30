@@ -25,7 +25,7 @@ No third-party samples are included. Everything you hear comes from your own fil
 
 **Sequence**
 - 13 rhythm presets and 13 slice patterns.
-- *In order* (in the preset list) lays out every slice of a loop in its original place on the current grid. If the pattern is longer than the loop, the loop repeats; slices that land on the same step as the next one are dropped.
+- *In order* (in the preset list) lays out every slice of a loop on the current grid. Each cell remembers how far off the grid its slice really sat, so playback joins up exactly like the original loop. If the pattern is longer than the loop, the loop repeats. On a grid too coarse for the slices, a slice that would land more than a step late is dropped.
 - Length 1–8 bars, grid 1/4–1/32, time signature 1–16 / 1, 2, 4, 8 or 16, swing, and *Lock len*.
 - The shift arrows have two modes. *Grid* moves the whole sequence one step. *Slice* keeps the rhythm and moves the sounds one cell along.
 - Each cell has a slice, gate, repeats (1–8), fade in and out with curves, gain, pitch, and sends to bus 1 and bus 2.
@@ -141,7 +141,7 @@ These choices are not documented anywhere else and may differ from what you expe
 - A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
 - AU, CLAP, an installer, and macOS signing and notarisation.
 
-## Verification status (2026-11-30, v0.4.0)
+## Verification status (2026-11-30, v0.5.0)
 
 | Check | Result |
 |---|---|

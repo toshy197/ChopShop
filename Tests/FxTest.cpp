@@ -3,6 +3,7 @@
 #include "Core/Engine.h"
 #include "Core/Patterns.h"
 #include "Core/Project.h"
+#include "Core/StretchWorker.h"
 #include <atomic>
 #include <cstdlib>
 #include <new>
@@ -318,8 +319,55 @@ static void testIdleCost()
     CHECK (playing.second > 0.1f, "idle: playing without sends still plays");
 }
 
+// A continuous vocal-like loop laid out in order must render without holes.
+static void testInOrderIsSeamless()
+{
+    const double bpm = 152.0;
+    const int len = (int) std::round (8 * 4 * 60.0 / bpm * kTestSr);
+    auto s = std::make_shared<Sample>();
+    s->sampleRate = kTestSr;
+    s->audio.setSize (2, len);
+    juce::Random rng (11);
+    float env = 0.f;
+    int next = 0;
+    double f = 200.0, ph = 0.0;
+    for (int i = 0; i < len; ++i)
+    {
+        if (i >= next) { env = 1.f; next = i + (int) ((0.08 + 0.22 * rng.nextFloat()) * kTestSr); f = 150.0 + 300.0 * rng.nextFloat(); }
+        env = 0.25f + (env - 0.25f) * 0.9995f;   // syllables that never go quiet
+        ph += f / kTestSr;
+        const float v = env * (0.5f * (float) std::sin (kTwoPi * ph) + 0.1f * (rng.nextFloat() * 2.f - 1.f));
+        s->audio.setSample (0, i, v);
+        s->audio.setSample (1, i, v);
+    }
+
+    for (const double host : { 152.0, 150.0 })            // as recorded, and time-stretched
+        for (const int division : { 16, 8 })
+        {
+            SharedProject sp;
+            sp.setLoop (0, "vocal", s, bpm, 0);
+            sp.edit ([division] (Project& p) { patterns::changeDivision (p, division); patterns::layOutInOrder (p, 0); });
+            StretchWorker worker (sp);
+            worker.update (host);
+            const auto pr = sp.snapshot();
+            const auto out = renderMix (pr, {}, kTestSr, host, 1, 0.0);
+
+            int longest = 0, run = 0;
+            for (int i = 0; i < out.getNumSamples(); ++i)
+            {
+                run = std::abs (out.getSample (0, i)) < 1.0e-3f ? run + 1 : 0;
+                longest = juce::jmax (longest, run);
+            }
+            const bool all = pr.pattern.cells.size() == pr.loops[0].starts.size();
+            std::printf ("in order, host %.0f bpm, grid 1/%d: %d of %d slices, longest quiet run %.2f ms\n", host, division,
+                         (int) pr.pattern.cells.size(), (int) pr.loops[0].starts.size(), longest * 1000.0 / kTestSr);
+            if (all) CHECK (longest < (int) (0.001 * kTestSr), "in order: a continuous loop plays back without holes");
+        }
+}
+
 int main()
 {
+    testInOrderIsSeamless();
     testEveryMode();
     testEngine();
     testIdleCost();

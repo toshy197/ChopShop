@@ -153,15 +153,27 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double from,
     const double lapPpq = total * stepPpq;
     const double to = from + n * pps;
 
-    for (auto lap = (int64_t) std::floor (from / lapPpq - 1.0e-9); (double) lap * lapPpq < to; ++lap)
+    const auto& cells = pat.cells;
+    // one lap either side: an offset can move a hit across the lap boundary
+    for (auto lap = (int64_t) std::floor (from / lapPpq - 1.0e-9) - 1; (double) lap * lapPpq - stepPpq < to; ++lap)
     {
         if (lap < 0) continue;
-        for (const auto& c : pat.cells)
+        for (size_t ci = 0; ci < cells.size(); ++ci)
         {
+            const auto& c = cells[ci];
             if (c.pid < 0 || c.pid >= (int) pat.pids.size() || c.start >= total) continue;
 
-            const double a = swung (c.start, total, pat.swing);
-            const double b = swung (juce::jmin (total, c.endStep()), total, pat.swing);
+            // a cell lasts until the next one really starts, so slices placed off the grid join up
+            float nextOffset = 0.f;
+            if (ci + 1 < cells.size())
+            {
+                if (cells[ci + 1].start == c.endStep()) nextOffset = cells[ci + 1].offset;
+            }
+            else if (c.endStep() >= total && cells.front().start == 0)
+                nextOffset = cells.front().offset;
+            const double a = swung (c.start, total, pat.swing) + juce::jlimit (-1.f, 0.5f, c.offset);
+            const double b = swung (juce::jmin (total, c.endStep()), total, pat.swing) + juce::jlimit (-1.f, 0.5f, nextOffset);
+            if (b <= a) continue;
             const int repeats = juce::jlimit (1, 8, c.repeats);
             const double hitPpq = (b - a) * stepPpq / repeats;
             const double cellPpq = (double) lap * lapPpq + a * stepPpq;

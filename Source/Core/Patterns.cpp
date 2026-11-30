@@ -236,50 +236,61 @@ void layOutInOrder (Project& pr, int slot)
     if (n == 0 || loop.tempo <= 0.0) return;
     auto& p = pr.pattern;
 
-    // positions in grid steps, from the first slice, at the loop's own tempo
+    // exact positions in grid steps, from the first slice, at the loop's own tempo
     const double stepsPerSample = loop.tempo / 60.0 / loop.source->sampleRate / p.ppqPerStep();
     const int first = loop.starts.front();
-    auto stepOf = [&] (int sample) { return juce::roundToInt ((sample - first) * stepsPerSample); };
-    const int loopSteps = juce::jmax (1, stepOf (loop.end));
+    auto posOf = [&] (int sample) { return (sample - first) * stepsPerSample; };
+    const double loopLength = juce::jmax (1.0, posOf (loop.end));
 
     if (! p.lengthLocked)
-        p.bars = juce::jlimit (1, 8, (loopSteps + p.stepsPerBar() - 1) / p.stepsPerBar());
+        p.bars = juce::jlimit (1, 8, (juce::roundToInt (loopLength) + p.stepsPerBar() - 1) / p.stepsPerBar());
     const int total = p.totalSteps();
 
     std::vector<Cell> kept;
     for (auto& c : p.cells)
         if (c.locked && c.start < total)
             kept.push_back (c);
+    auto lockedAt = [&] (int step)
+    {
+        return std::any_of (kept.begin(), kept.end(), [step] (const Cell& k) { return step >= k.start && step < k.endStep(); });
+    };
+
+    struct Placed { int slice, step; float offset; };
+    std::vector<Placed> placed;
+    int nextFree = 0;
+    for (int tile = 0; tile * loopLength < total; ++tile)
+        for (int i = 0; i < n; ++i)
+        {
+            const double pos = tile * loopLength + posOf (loop.starts[(size_t) i]);
+            if (pos >= total) break;
+            int step = juce::jmax (nextFree, juce::roundToInt (pos));
+            while (step < total && lockedAt (step)) ++step;
+            if (step >= total || pos - step < -1.0) continue;
+            placed.push_back ({ i, step, (float) (pos - step) });
+            nextFree = step + 1;
+        }
 
     std::vector<int> pidOf ((size_t) n, -1);   // one pid per slice, shared by the repeats
     auto result = kept;
-    for (int offset = 0; offset < total; offset += loopSteps)
-        for (int i = 0; i < n; ++i)
-        {
-            int a = offset + stepOf (loop.starts[(size_t) i]);
-            int b = juce::jmin (total, offset + (i + 1 < n ? stepOf (loop.starts[(size_t) i + 1]) : loopSteps));
-            if (a >= total) break;
-            for (auto& k : kept)                  // fit into the space between locked cells
-            {
-                if (k.endStep() <= a || k.start >= b) continue;
-                if (k.start <= a) a = k.endStep();
-                else b = k.start;
-            }
-            if (b <= a) continue;
-
-            if (pidOf[(size_t) i] < 0) pidOf[(size_t) i] = newPid (p, { slot, i });
-            Cell c;
-            c.start = a;
-            c.length = b - a;
-            c.pid = pidOf[(size_t) i];
-            result.push_back (c);
-        }
+    for (size_t k = 0; k < placed.size(); ++k)
+    {
+        const auto& s = placed[k];
+        int end = k + 1 < placed.size() ? placed[k + 1].step : total;
+        for (auto& l : kept)
+            if (l.start > s.step) end = juce::jmin (end, l.start);
+        if (pidOf[(size_t) s.slice] < 0) pidOf[(size_t) s.slice] = newPid (p, { slot, s.slice });
+        Cell c;
+        c.start = s.step;
+        c.length = end - s.step;
+        c.offset = s.offset;
+        c.pid = pidOf[(size_t) s.slice];
+        result.push_back (c);
+    }
 
     p.cells = std::move (result);
     p.preset = -1;
     sanitize (p);
 }
-
 void randomizeAll (Project& pr, juce::Random& rng)
 {
     auto& p = pr.pattern;
@@ -582,6 +593,7 @@ void copyToNext (Project& pr, int i)
             if (o.start > at) end = juce::jmin (end, o.start);
         Cell c = src;
         c.locked = false;
+        c.offset = 0.f;
         c.start = at;
         c.length = juce::jmin (src.length, end - at);
         p.cells.push_back (c);
@@ -659,6 +671,7 @@ void changeDivision (Project& pr, int division)
         const int b = juce::roundToInt (c.endStep() * scale);
         c.start = a;
         c.length = b - a;
+        c.offset = juce::jlimit (-1.f, 0.5f, (float) (c.offset * scale));
     }
     sanitize (p);
 }

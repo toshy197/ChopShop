@@ -389,7 +389,7 @@ juce::ValueTree SharedProject::toValueTree() const
     for (auto& r : pat.pids) pids.add (juce::String (r.loop) + ":" + juce::String (r.slice));
     for (auto& c : pat.cells)
         cells.add (join ({ c.start, c.length, c.pid, (int) c.locked, c.gate, c.repeats, c.fadeIn, c.fadeOut,
-                           c.curveIn, c.curveOut, c.gainDb, c.pitch, (int) c.bus1, (int) c.bus2 }));
+                           c.curveIn, c.curveOut, c.gainDb, c.pitch, (int) c.bus1, (int) c.bus2, c.offset }));
     for (auto& r : p.keyMap) keys.add (juce::String (r.loop) + ":" + juce::String (r.slice));
     pt.setProperty ("pids", pids.joinIntoString (";"), nullptr);
     pt.setProperty ("cells", cells.joinIntoString (";"), nullptr);
@@ -523,6 +523,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
                 c.pitch = juce::jlimit (-36, 36, f[11].getIntValue());
                 c.bus1 = f[12].getIntValue() != 0;
                 c.bus2 = f[13].getIntValue() != 0;
+                c.offset = f.size() > 14 ? juce::jlimit (-1.f, 0.5f, f[14].getFloatValue()) : 0.f;
                 pat.cells.push_back (c);
             }
             const auto keys = juce::StringArray::fromTokens (child.getProperty ("keys").toString(), ";", "");

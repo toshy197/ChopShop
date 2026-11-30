@@ -251,6 +251,30 @@ static void testCellFeatures()
     CHECK (near (o.at ((int) kStep + 400), 0.2f), "next hit chokes the previous one");
 }
 
+static void testOffsets()
+{
+    auto pr = quarters();
+    pr.pattern.cells[1].offset = 0.5f;               // half a step late
+    auto o = run (pr, {}, kBar);
+    const int late = beat (1) + (int) (kStep * 0.5);
+    CHECK (o.at (late - 100) == 0.f && near (o.at (late + 100), 0.2f), "offset: a cell plays off the grid");
+
+    pr = quarters();
+    pr.pattern.cells[0].offset = -0.5f;              // the first cell of the next lap comes early
+    o = run (pr, {}, 2 * kBar);
+    const int early = kBar - (int) (kStep * 0.5);
+    CHECK (o.at (100) == 0.f && near (o.at (early + 100), 0.1f), "offset: early hits cross the lap boundary");
+
+    // a slice longer than its cell, followed by a late cell: it plays on until that one starts
+    pr = makeProject();
+    addCell (pr, 0, 1, 0);                           // slice 0 is 2 steps long
+    addCell (pr, 1, 3, 1);
+    pr.pattern.cells[1].offset = 0.5f;
+    o = run (pr, {}, kBar);
+    CHECK (near (o.at ((int) (kStep * 1.4)), 0.1f) && near (o.at ((int) (kStep * 1.5) + 100), 0.2f),
+           "offset: the cell before a late one lasts until it starts");
+}
+
 static void testMacros()
 {
     auto pr = quarters();
@@ -465,6 +489,7 @@ int main()
     testSequencer();
     testBlockSizeIndependence();
     testCellFeatures();
+    testOffsets();
     testMacros();
     testBusesAndMix();
     testMidiAndPreview();
