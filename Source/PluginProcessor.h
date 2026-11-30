@@ -1,0 +1,101 @@
+#pragma once
+
+#include "Core/Engine.h"
+#include "Core/Library.h"
+#include "Core/Project.h"
+#include "Core/StretchWorker.h"
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_utils/juce_audio_utils.h>
+
+namespace ids
+{
+inline constexpr const char* gate = "gate";
+inline constexpr const char* nudge = "nudge";
+inline constexpr const char* chance = "chance";
+inline constexpr const char* tight = "tight";
+inline constexpr const char* rndPitch = "rndPitch";
+inline constexpr const char* scale = "scale";
+inline constexpr const char* bipolar = "bipolar";
+inline constexpr const char* gain = "gain";
+inline constexpr const char* play = "play";
+inline constexpr const char* bpm = "bpm";
+}
+
+class ChopShopProcessor : public juce::AudioProcessor
+{
+public:
+    // `settingsDir` holds the library cache and the remembered folder; tests pass a temp directory.
+    explicit ChopShopProcessor (juce::File settingsDir = defaultSettingsDir());
+    ~ChopShopProcessor() override;
+
+    static juce::File defaultSettingsDir();
+
+    // juce::AudioProcessor
+    void prepareToPlay (double sampleRate, int blockSize) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override                  { return true; }
+    const juce::String getName() const override      { return "ChopShop"; }
+    bool acceptsMidi() const override                { return true; }
+    bool producesMidi() const override               { return false; }
+    double getTailLengthSeconds() const override     { return 4.0; }
+    int getNumPrograms() override                    { return 1; }
+    int getCurrentProgram() override                 { return 0; }
+    void setCurrentProgram (int) override            {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    // Message-thread API for the editor
+    cs::Macros macros() const;
+    // Loads into `slot`; slot < 0 takes the first free one. Returns the slot, or -1.
+    int loadLoop (const juce::File&, int slot = -1);
+    void randomizeAll();
+    void randomizeSlices();
+    void randomizeSamples();              // every loop gets another library file; the sequence stays
+    juce::Random& random() noexcept       { return rng; }
+
+    void setLibraryFolder (const juce::File&);
+    void previewFile (const juce::File&, bool stretchToTempo);
+    void stopFilePreview();
+
+    // Renders `laps` passes plus effect tail to a 24-bit WAV for dragging into the DAW.
+    juce::File bounceToTempFile (int laps);
+
+    double currentBpm() const noexcept    { return bpmNow.load(); }
+    bool isRunning() const noexcept       { return running.load(); }
+
+    cs::SharedProject shared;
+    cs::Engine engine;
+    cs::StretchWorker worker { shared };
+    cs::Library library;
+    juce::AudioProcessorValueTreeState apvts;
+    juce::MidiKeyboardState keyboard;
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    float value (const char* id) const noexcept;
+    void mixFilePreview (juce::AudioBuffer<float>&);
+
+    juce::File settings;
+    juce::Random rng;
+    std::array<juce::File, cs::kMaxLoops> loopFiles;
+
+    double sampleRate = 44100.0;
+    double internalPpq = 0.0;
+    std::atomic<double> bpmNow { 120.0 };
+    std::atomic<bool> running { false };
+    bool prepared = false;
+
+    juce::SpinLock previewLock;           // guards the three below
+    cs::SamplePtr previewSample;
+    double previewPos = 0.0;
+    bool previewOn = false;
+
+    int bounceCounter = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopShopProcessor)
+};

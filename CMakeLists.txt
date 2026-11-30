@@ -6,8 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # static CRT: the plugin loads on machines without the VC++ redistributable
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# OFF while the processor and editor are being rewritten (plan step 6 turns it back on)
-option(CHOPSHOP_BUILD_PLUGIN "Build the VST3 / Standalone targets" OFF)
+option(CHOPSHOP_BUILD_PLUGIN "Build the VST3 / Standalone targets" ON)
 option(CHOPSHOP_BUILD_TESTS  "Build the headless tests" ON)
 set(JUCE_DIR "" CACHE PATH "Existing JUCE 8 checkout. Empty = fetch from GitHub.")
 
@@ -32,7 +31,10 @@ target_sources(ChopShopCore INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Player.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Fx.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/FxInfo.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Engine.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Engine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/AudioFiles.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/StretchWorker.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Library.cpp)
 target_include_directories(ChopShopCore INTERFACE Source third_party third_party/signalsmith-stretch)
 target_compile_definitions(ChopShopCore INTERFACE
     JUCE_USE_CURL=0
@@ -59,6 +61,11 @@ if(CHOPSHOP_BUILD_TESTS)
     chopshop_add_test(ChopShopProjectTest Tests/ProjectTest.cpp)
     chopshop_add_test(ChopShopPlayerTest Tests/PlayerTest.cpp)
     chopshop_add_test(ChopShopFxTest Tests/FxTest.cpp)
+
+    chopshop_add_test(ChopShopProcessorTest Tests/ProcessorTest.cpp)
+    target_sources(ChopShopProcessorTest PRIVATE Source/PluginProcessor.cpp)
+    target_link_libraries(ChopShopProcessorTest PRIVATE
+        juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics)
 endif()
 
 # ---- plugin ----------------------------------------------------------------------------------
@@ -79,8 +86,7 @@ if(CHOPSHOP_BUILD_PLUGIN)
         COPY_PLUGIN_AFTER_BUILD FALSE)
 
     target_sources(ChopShop PRIVATE
-        Source/PluginProcessor.cpp
-        Source/PluginEditor.cpp)
+        Source/PluginProcessor.cpp)
 
     target_link_libraries(ChopShop
         PRIVATE
