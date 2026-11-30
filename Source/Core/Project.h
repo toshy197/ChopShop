@@ -36,7 +36,8 @@ public:
 
     // Loads or replaces a loop. tempo <= 0 and key < -1 mean "detect". The first loop also gets
     // a random sequence and a default keyboard map; replacing keeps the sequence and effects.
-    void setLoop (int slot, const juce::String& name, SamplePtr audio, double tempo = 0.0, int key = -2);
+    void setLoop (int slot, const juce::String& name, SamplePtr audio, double tempo = 0.0, int key = -2,
+                  bool keyMajor = false);
     void removeLoop (int slot);
     void reslice (int slot, const SliceSettings&);
     void addMarker (int slot, int sample);
@@ -68,6 +69,7 @@ private:
 Project makeDefaultProject();
 
 int masterKey (const Project&);                        // key of the first loaded loop, -1 if none
+bool masterKeyIsMajor (const Project&);
 float totalSemitones (const Project&, int slot);       // global + loop pitch + key matching
 
 // FLAC 24-bit round trip used by the plugin state.

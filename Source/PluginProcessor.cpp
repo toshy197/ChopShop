@@ -47,7 +47,7 @@ AudioProcessorValueTreeState::ParameterLayout ChopShopProcessor::createLayout()
     layout.add (knob (ids::gate, "Gate", 1.f),
                 knob (ids::nudge, "Nudge", 0.f),
                 knob (ids::chance, "Chance", 1.f),
-                knob (ids::tight, "Tight", 0.f),
+                std::make_unique<AudioParameterFloat> (pid (ids::tight), "Tight", NormalisableRange<float> (-1.f, 1.f), 0.f, percent),
                 knob (ids::rndPitch, "Rnd Pitch", 0.f),
                 std::make_unique<AudioParameterChoice> (pid (ids::scale), "Pitch Scale", scales, 1),
                 std::make_unique<AudioParameterBool> (pid (ids::bipolar), "Pitch Up And Down", true),
@@ -181,7 +181,7 @@ int ChopShopProcessor::loadLoop (const File& file, int slot)
     cs::LibraryEntry known;
     const bool analysed = library.find (file, known) && known.analysed;
     shared.setLoop (slot, file.getFileNameWithoutExtension(), std::move (audio),
-                    analysed ? known.bpm : 0.0, analysed ? known.key : -2);
+                    analysed ? known.bpm : 0.0, analysed ? known.key : -2, analysed && known.keyMajor);
     loopFiles[(size_t) slot] = file;
     return slot;
 }

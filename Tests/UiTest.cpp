@@ -213,6 +213,11 @@ int main (int argc, char** argv)
         // macros, guide, global pitch
         drag (root.macros.knobs[3], { 20.f, 30.f }, { 20.f, -18.f });
         CHECK (proc.macros().tight > 0.2f, "macro knob drives its parameter");
+        auto& rndPitch = root.macros.knobs[4];
+        CHECK (rndPitch.getTooltip().isNotEmpty() && rndPitch.show (0.f).endsWith ("0 st"), "macro knobs explain themselves");
+        root.macros.knobs[3].mouseEnter (mouse (root.macros.knobs[3], { 20.f, 30.f }, { 20.f, 30.f }, {}));
+        snapshot (*editor, "06a_macro_hover");
+        root.macros.knobs[3].mouseExit (mouse (root.macros.knobs[3], { -5.f, 30.f }, { -5.f, 30.f }, {}));
         click (root.macros.options);
         snapshot (*editor, "06_scales");
         root.closeOverlay();
@@ -241,6 +246,59 @@ int main (int argc, char** argv)
         root.tick();
         root.ctx.sync();
         snapshot (*editor, "08_sequence_three_loops");
+
+        // pointing at slices and circles
+        auto& orbs = root.orbs;
+        auto move = [&] (juce::Point<float> p) { orbs.mouseMove (mouse (orbs, p, p, {})); };
+        const SliceRef pointed { 0, 2 };
+        move (orbs.dotPosition (pointed));
+        CHECK (orbs.hoverRef == pointed && orbs.hoverSlot == 0, "pointing at a dot highlights it");
+        CHECK (orbs.sliceInfo (pointed).contains (view.loops[0].name) && orbs.sliceInfo (pointed).contains ("Slice 3"), "and names it");
+        CHECK (orbs.tools[ui::Orbs::toolMute].isVisible(), "the loop tools appear");
+        snapshot (*editor, "08a_hover_slice");
+        click (orbs.tools[ui::Orbs::toolMute]);
+        CHECK (view.loops[0].mute, "hover tools: mute");
+        click (orbs.tools[ui::Orbs::toolMute]);
+        click (orbs.tools[ui::Orbs::toolSolo]);
+        CHECK (view.loops[0].solo, "hover tools: solo");
+        click (orbs.tools[ui::Orbs::toolSolo]);
+        move (orbs.toolArea (0).getCentre().toFloat().translated (0.f, 16.f));
+        CHECK (orbs.hoverSlot == 0 && ! orbs.hoverRef.valid(), "tools stay while the pointer is below the circle");
+        click (orbs.tools[ui::Orbs::toolDelete]);
+        CHECK (view.loadedCount() == 2 && orbs.hoverSlot == -1, "hover tools: delete");
+        click (root.undo);
+        move (orbs.orbBounds (1).getCentre());
+        click (orbs.tools[ui::Orbs::toolReplace]);
+        CHECK (root.overlay != nullptr, "hover tools: replace opens the library");
+        root.closeOverlay();
+        click (orbs.tools[ui::Orbs::toolSettings]);
+        CHECK (root.ctx.selectedLoop == 1, "hover tools: settings opens the loop panel");
+
+        // key: naming is free, matching follows the first loop
+        click (root.loopPanel.close);
+        root.selectLoop (0);
+        auto& keys = root.loopPanel;
+        keys.keyScale.setSelectedId (2, juce::sendNotificationSync);
+        keys.keyRoot.setSelectedId (2 + 3, juce::sendNotificationSync);          // D# Maj
+        CHECK (view.loops[0].key == 0 && view.loops[0].keyMajor, "D# major is stored as C minor");
+        CHECK (keyName (view.loops[0].key, view.loops[0].keyMajor) == "D# Maj", "and still reads D# Maj");
+        root.selectLoop (1);
+        keys.keyScale.setSelectedId (1, juce::sendNotificationSync);
+        keys.keyRoot.setSelectedId (2 + 10, juce::sendNotificationSync);         // A# Min
+        CHECK (view.loops[1].key == 10 && totalSemitones (view, 1) - (float) (view.globalPitch + view.loops[1].pitch) == 2.f,
+               "a corrected key moves the loop to match the first");
+        {
+            SharedProject copy;
+            copy.fromValueTree (proc.shared.toValueTree());
+            CHECK (copy.snapshot().loops[0].keyMajor && copy.snapshot().loops[1].key == 10, "key is saved");
+        }
+        snapshot (*editor, "08b_key");
+        keys.keyRoot.setSelectedId (1, juce::sendNotificationSync);
+        CHECK (view.loops[1].key == -1, "key can be set to unknown");
+        click (keys.autoKey);
+        CHECK (keys.keyRoot.getSelectedId() == (view.loops[1].key < 0 ? 1 : (view.loops[1].key + (view.loops[1].keyMajor ? 3 : 0)) % 12 + 2),
+               "auto detects again");
+        click (root.loopPanel.close);
 
         // loop panel and slice editor
         click (root.orbs, root.orbs.orbBounds (0).getCentre().translated (0.f, root.orbs.orbBounds (0).getHeight() * 0.47f));

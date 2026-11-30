@@ -51,6 +51,7 @@ struct Loop
     SliceSettings slicing;
     double tempo = 120.0;
     int key = -1;                 // minor tonic 0..11 (0 = C), -1 unknown
+    bool keyMajor = false;        // naming only: key stays the relative minor
     int pitch = 0;                // user semitones
     float gainDb = 0.0f;
     bool stretch = true, mute = false, solo = false;
@@ -158,9 +159,9 @@ struct Project
 struct Macros
 {
     float gate = 1.0f;            // strength of the per-cell gates
-    float nudge = 0.0f;           // chance a step plays another slice of the same loop
+    float nudge = 0.0f;           // chance a step swaps slice: a neighbour, any slice past 0.75
     float chance = 1.0f;          // chance a step plays at all
-    float tight = 0.0f;           // extra fade in / out on every hit
+    float tight = 0.0f;           // -1..0 fades out early, 0..1 fades in
     float rndPitch = 0.0f;        // 0..1 -> 0..2 octaves
     int scale = 0;
     bool bipolar = true;

@@ -222,9 +222,12 @@ static void testCellFeatures()
     CHECK (near (run (pr, m, kBar).at (kSlice / 4), 0.025f), "fade curve bends the ramp");
 
     pr = quarters();
-    m.tight = 1.f;
+    m.tight = 1.f;                                    // right: fade in over the first half
     o = run (pr, m, kBar);
-    CHECK (o.at (100) < 0.01f && near (o.at (kSlice / 2), 0.1f) && o.at (kSlice - 100) < 0.01f, "tight fades both ends");
+    CHECK (o.at (100) < 0.01f && near (o.at (kSlice / 2 + 100), 0.1f) && near (o.at (kSlice - 100), 0.1f), "tight right fades in only");
+    m.tight = -1.f;                                   // left: ends at 40 %, fading out over its second half
+    o = run (pr, m, kBar);
+    CHECK (near (o.at (100), 0.1f) && o.at (kSlice * 2 / 5 - 100) < 0.01f && o.at (kSlice / 2) == 0.f, "tight left cuts and fades out early");
 
     m = {};
     pr = makeProject();
@@ -268,6 +271,33 @@ static void testMacros()
             allChanged = allChanged && v > 0.05f && ! near (v, 0.1f * (float) (i + 1));
         }
     CHECK (allChanged, "nudge 1 always plays another slice");
+
+    // loop 1 is 20 dB down, so its slices can be told apart from loop 0's
+    pr.loops[1] = pr.loops[0];
+    pr.loops[1].id = 2;
+    pr.loops[1].gainDb = -20.f;
+    for (const float amount : { 0.7f, 1.f })
+    {
+        m.nudge = amount;
+        const auto n = run (pr, m, 32 * kBar);
+        int changed = 0, neighbours = 0, other = 0;
+        for (int lap = 0; lap < 32; ++lap)
+            for (int i = 0; i < 4; ++i)
+            {
+                const float v = n.at (lap * kBar + beat (i) + 100);
+                if (near (v, 0.1f * (float) (i + 1))) continue;
+                ++changed;
+                other += v < 0.05f ? 1 : 0;
+                neighbours += near (v, 0.1f * (float) ((i + 1) % 4 + 1)) || near (v, 0.1f * (float) ((i + 3) % 4 + 1)) ? 1 : 0;
+            }
+        if (amount < 0.75f)
+            CHECK (changed > 60 && neighbours == changed && other == 0, "nudge below 75 % takes a neighbouring slice");
+        else
+            CHECK (other > 20 && changed - neighbours > 20, "nudge above 75 % takes any slice of any loop");
+    }
+    pr = quarters();
+    m.nudge = 1.f;
+    o = run (pr, m, 4 * kBar);
     CHECK (identical (o.dry, run (pr, m, 4 * kBar).dry), "same run twice is identical");
 
     m = {};
@@ -400,7 +430,7 @@ static void testRenderAndSafety()
     Macros wild;
     wild.nudge = 1.f;
     wild.rndPitch = 1.f;
-    wild.tight = 1.f;
+    wild.tight = -1.f;
     juce::Random rng (3);
     for (int round = 0; round < 40; ++round)
     {

@@ -104,6 +104,12 @@ static void testTempoAndKey()
     CHECK (detectKey (aMin->audio, aMin->sampleRate) == 9, "key: A minor triad");
     auto cMaj = makeChord ({ 60, 64, 67, 72 });
     CHECK (detectKey (cMaj->audio, cMaj->sampleRate) == 9, "key: C major maps to A minor");
+    bool major = false;
+    detectKey (cMaj->audio, cMaj->sampleRate, &major);
+    CHECK (major, "key: C major is reported as major");
+    detectKey (aMin->audio, aMin->sampleRate, &major);
+    CHECK (! major, "key: A minor is reported as minor");
+    CHECK (keyName (9) == "A Min" && keyName (9, true) == "C Maj" && keyName (-1, true) == "-", "key: names");
     auto eMin = makeChord ({ 52, 55, 59, 64 });
     CHECK (detectKey (eMin->audio, eMin->sampleRate) == 4, "key: E minor triad");
 

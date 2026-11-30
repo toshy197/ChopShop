@@ -18,7 +18,8 @@ struct LoopPanel : juce::Component
 
     Btn replace { "Replace", {} }, solo { "S", {} }, mute { "M", {} }, remove { "Delete", {} }, close { "X", {} },
         play { ">", {} }, half { "/2", {} }, twice { "x2", {} }, stretch { "Timestretch", {} },
-        clearRange { "Clear", {} }, apply { "Apply Slicing", {} };
+        clearRange { "Clear", {} }, apply { "Apply Slicing", {} }, autoKey { "Auto", {} };
+    juce::ComboBox keyRoot, keyScale;
     std::array<Btn, 5> modes;
     Drag pitch, gain, tempo, sensitivity, minGap, count, gridBpm, gridDiv, from, to, declick;
     std::function<void (int)> chooseReplacement;
@@ -40,6 +41,24 @@ struct LoopPanel : juce::Component
         stretch.onClick = [this] { editLoop ([] (cs::Loop& l) { l.stretch = ! l.stretch; }); };
         clearRange.onClick = [this] { pending.rangeStart = pending.rangeEnd = 0.0; recount(); };
         apply.onClick = [this] { ctx.proc.shared.reslice (ctx.selectedLoop, pending); ctx.sync(); };
+
+        keyRoot.addItem ("-", 1);
+        const char* notes[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        for (int i = 0; i < 12; ++i) keyRoot.addItem (notes[i], i + 2);
+        keyScale.addItem ("Min", 1);
+        keyScale.addItem ("Maj", 2);
+        keyRoot.onChange = keyScale.onChange = [this] { chooseKey(); };
+        keyRoot.setTooltip ("Key of this loop. The other loops are pitched to match the first one.");
+        autoKey.onClick = [this]
+        {
+            if (! loop().loaded()) return;
+            bool major = false;
+            const int key = cs::detectKey (loop().source->audio, loop().source->sampleRate, &major);
+            editLoop ([key, major] (cs::Loop& l) { l.key = key; l.keyMajor = major; });
+        };
+        autoKey.setTooltip ("Detect the key again");
+        for (auto* comp : std::initializer_list<juce::Component*> { &keyRoot, &keyScale, &autoKey })
+            addAndMakeVisible (comp);
 
         for (int i = 0; i < 5; ++i)
         {
@@ -129,6 +148,23 @@ struct LoopPanel : juce::Component
     }
     int divIndex() const { return pending.gridDiv >= 32 ? 3 : pending.gridDiv >= 16 ? 2 : pending.gridDiv >= 8 ? 1 : 0; }
 
+    // The combo boxes name a root; `key` is stored as the minor tonic, so C Maj and A Min match.
+    void chooseKey()
+    {
+        const int root = keyRoot.getSelectedId() - 2;
+        const bool major = keyScale.getSelectedId() == 2;
+        const int key = root < 0 ? -1 : major ? (root + 9) % 12 : root;
+        if (loop().loaded() && (key != loop().key || major != loop().keyMajor))
+            editLoop ([key, major] (cs::Loop& l) { l.key = key; l.keyMajor = major; });
+    }
+
+    void showKey()
+    {
+        const auto& l = loop();
+        keyRoot.setSelectedId (l.key < 0 ? 1 : (l.key + (l.keyMajor ? 3 : 0)) % 12 + 2, juce::dontSendNotification);
+        keyScale.setSelectedId (l.keyMajor ? 2 : 1, juce::dontSendNotification);
+    }
+
     void editLoop (const std::function<void (cs::Loop&)>& fn)
     {
         const int slot = ctx.selectedLoop;
@@ -196,6 +232,7 @@ struct LoopPanel : juce::Component
             pendingCount = (int) l.starts.size();
             resized();
         }
+        showKey();
         repaint();
         for (auto* child : getChildren()) child->repaint();
     }
@@ -228,8 +265,17 @@ struct LoopPanel : juce::Component
         twice.setBounds (knobs.removeFromLeft (28));
         stretch.setBounds (knobs.removeFromRight (86));
 
-        r.removeFromTop (28);                     // "Slice Settings" heading
-        auto row = r.removeFromTop (34);
+        r.removeFromTop (4);
+        auto keys = r.removeFromTop (22);
+        keys.removeFromLeft (34);                 // "Key" label
+        keyRoot.setBounds (keys.removeFromLeft (64));
+        keys.removeFromLeft (4);
+        keyScale.setBounds (keys.removeFromLeft (70));
+        keys.removeFromLeft (4);
+        autoKey.setBounds (keys.removeFromLeft (48));
+
+        r.removeFromTop (26);                     // "Slice Settings" heading
+        auto row = r.removeFromTop (30);
         const int w = row.getWidth() / 5;
         for (auto& m : modes) m.setBounds (row.removeFromLeft (w).reduced (2, 0));
 
@@ -266,7 +312,7 @@ struct LoopPanel : juce::Component
         const auto& l = loop();
         if (! l.loaded()) return;
 
-        juce::String info = juce::String (l.tempo, 1) + " BPM   " + cs::keyName (l.key);
+        juce::String info = juce::String (l.tempo, 1) + " BPM   " + cs::keyName (l.key, l.keyMajor);
         const float semis = cs::totalSemitones (ctx.view, ctx.selectedLoop);
         if (semis != 0.f) info << "   (" << (semis > 0 ? "+" : "") << juce::roundToInt (semis) << " st)";
         drawText (g, l.name, { 12, 5, getWidth() - 270, 18 }, col::text, 13.f, juce::Justification::centredLeft, true);
@@ -275,9 +321,10 @@ struct LoopPanel : juce::Component
         g.setColour (col::text.withAlpha (0.85f));
         drawWave (g, *l.source, 0, l.source->length(), { 54.f, 44.f, (float) getWidth() - 66.f, 36.f });
 
-        drawText (g, "Slice Settings", { 12, 122, 160, 20 }, col::text, 14.f, juce::Justification::centredLeft, true);
+        drawText (g, "Key", { 12, 120, 34, 22 }, col::text, 12.f, juce::Justification::centredLeft);
+        drawText (g, "Slice Settings", { 12, 146, 160, 20 }, col::text, 14.f, juce::Justification::centredLeft, true);
         drawText (g, juce::String (kModeNames[(int) pending.mode]) + "  -  " + juce::String (pendingCount) + " slices",
-                  { getWidth() - 212, 122, 200, 20 }, col::dim, 12.f, juce::Justification::centredRight);
+                  { getWidth() - 212, 146, 200, 20 }, col::dim, 12.f, juce::Justification::centredRight);
     }
 };
 

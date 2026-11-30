@@ -11,6 +11,7 @@ struct LibraryEntry
     juce::String name, category;     // category = first folder under the root, "Other" at the top
     double bpm = 0.0, seconds = 0.0;
     int key = -1;
+    bool keyMajor = false;
     std::vector<float> peaks;        // thumbnail, 0..1
     bool analysed = false;
 };

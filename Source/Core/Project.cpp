@@ -54,6 +54,14 @@ int masterKey (const Project& p)
     return -1;
 }
 
+bool masterKeyIsMajor (const Project& p)
+{
+    for (auto& l : p.loops)
+        if (l.loaded())
+            return l.keyMajor;
+    return false;
+}
+
 float totalSemitones (const Project& p, int slot)
 {
     if (! slotOk (slot) || ! p.loops[(size_t) slot].loaded()) return 0.f;
@@ -197,7 +205,8 @@ bool SharedProject::redo()
 bool SharedProject::canUndo() const { const juce::ScopedLock wl (writer); return ! undoStack.empty(); }
 bool SharedProject::canRedo() const { const juce::ScopedLock wl (writer); return ! redoStack.empty(); }
 
-void SharedProject::setLoop (int slot, const juce::String& name, SamplePtr audio, double tempo, int key)
+void SharedProject::setLoop (int slot, const juce::String& name, SamplePtr audio, double tempo, int key,
+                             bool keyMajor)
 {
     if (! slotOk (slot) || audio == nullptr || audio->length() < 2 * kMinSliceSamples) return;
 
@@ -206,7 +215,8 @@ void SharedProject::setLoop (int slot, const juce::String& name, SamplePtr audio
     l.name = name;
     l.source = std::move (audio);
     l.tempo = tempo > 0.0 ? tempo : estimateBpm (l.source->length(), l.source->sampleRate);
-    l.key = key >= -1 ? key : detectKey (l.source->audio, l.source->sampleRate);
+    l.keyMajor = keyMajor;
+    l.key = key >= -1 ? key : detectKey (l.source->audio, l.source->sampleRate, &l.keyMajor);
 
     const juce::ScopedLock wl (writer);
     const auto before = snapshot();
@@ -360,7 +370,8 @@ juce::ValueTree SharedProject::toValueTree() const
         const auto& s = l.slicing;
         lt.setProperty ("slicing", join ({ (int) s.mode, s.sensitivity, s.minGap, s.rangeStart, s.rangeEnd,
                                            s.declickMs, s.fixedCount, s.gridDiv, s.gridBpm }), nullptr);
-        lt.setProperty ("mix", join ({ l.tempo, l.key, l.pitch, l.gainDb, (int) l.stretch, (int) l.mute, (int) l.solo }), nullptr);
+        lt.setProperty ("mix", join ({ l.tempo, l.key, l.pitch, l.gainDb, (int) l.stretch, (int) l.mute, (int) l.solo,
+                                       (int) l.keyMajor }), nullptr);
         juce::StringArray starts;
         for (int v : l.starts) starts.add (juce::String (v));
         lt.setProperty ("starts", starts.joinIntoString (","), nullptr);
@@ -456,6 +467,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
                 l.stretch = m[4].getIntValue() != 0;
                 l.mute = m[5].getIntValue() != 0;
                 l.solo = m[6].getIntValue() != 0;
+                l.keyMajor = m.size() > 7 && m[7].getIntValue() != 0;
             }
 
             const int len = audio->length();

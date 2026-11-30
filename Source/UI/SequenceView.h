@@ -768,13 +768,27 @@ struct Macros : juce::Component
     {
         const char* id[] { ids::gate, ids::nudge, ids::chance, ids::tight, ids::rndPitch };
         const char* name[] { "Gate", "Nudge", "Chance", "Tight", "Rnd Pitch" };
+        const char* help[] {
+            "Gate: how much each step's gate setting counts.\nAt 0% every slice plays at full length.",
+            "Nudge: chance that a step plays a different slice.\nUp to 75% it takes a neighbouring slice, above that any slice.",
+            "Chance: how likely each step is to play.\nTurn it down to drop hits at random.",
+            "Tight: left of centre ends slices early with a fade out,\nright of centre fades them in. Centre is off.",
+            "Rnd Pitch: moves each step's pitch by a random amount.\nPick the scale with the ... button." };
         for (size_t i = 0; i < 5; ++i)
         {
             knobs[i].style = Drag::Style::knob;
             ctx.attach (knobs[i], id[i]);
             knobs[i].name = name[i];
+            knobs[i].hoverValue = true;
+            knobs[i].setTooltip (help[i]);
             addAndMakeVisible (knobs[i]);
         }
+        knobs[3].centred = true;
+        knobs[4].show = [this] (float v)
+        {
+            const bool both = ctx.proc.macros().bipolar;
+            return juce::String::fromUTF8 (both ? "\xc2\xb1" : "+") + juce::String (juce::roundToInt (v * 24.f)) + " st";
+        };
         options.onClick = [this] { if (openOptions) openOptions(); };
         addAndMakeVisible (options);
     }

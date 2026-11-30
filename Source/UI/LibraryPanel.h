@@ -153,7 +153,7 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
         drawText (g, e.name, { 44, 6, 260, 18 }, col::text, 13.f, juce::Justification::centredLeft);
         drawText (g, e.category, { 44, 24, 260, 16 }, col::dim, 11.f, juce::Justification::centredLeft);
         drawText (g, e.analysed ? juce::String (juce::roundToInt (e.bpm)) + " BPM" : juce::String ("..."), { 310, 0, 70, h }, col::text, 12.f);
-        drawText (g, e.analysed ? cs::keyName (e.key) : juce::String(), { 382, 0, 60, h }, col::text, 12.f);
+        drawText (g, e.analysed ? cs::keyName (e.key, e.keyMajor) : juce::String(), { 382, 0, 60, h }, col::text, 12.f);
         g.setColour (col::accent.withAlpha (0.55f));
         const float x0 = 452.f, width = (float) w - x0 - 76.f;
         for (int i = 0; i < (int) e.peaks.size(); ++i)

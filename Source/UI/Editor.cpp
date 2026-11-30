@@ -33,6 +33,7 @@ Root::Root (ChopShopProcessor& p) : ctx (p)
     top.openGuide = [this] { openGuide(); };
     orbs.openLibrary = [this] { openLibrary (-1); };
     orbs.selectLoop = [this] (int slot) { selectLoop (slot); };
+    orbs.replaceLoop = [this] (int slot) { openLibrary (slot); };
     loopPanel.closed = [this] { selectLoop (-1); };
     loopPanel.chooseReplacement = [this] (int slot) { openLibrary (slot); };
     sequence.openPresets = [this] { openPresets(); };

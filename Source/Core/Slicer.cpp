@@ -238,8 +238,9 @@ double estimateBpm (int numSamples, double sr)
     return best;
 }
 
-int detectKey (const juce::AudioBuffer<float>& audio, double sr)
+int detectKey (const juce::AudioBuffer<float>& audio, double sr, bool* isMajor)
 {
+    if (isMajor != nullptr) *isMajor = false;
     constexpr int order = 13, size = 1 << order, hop = size / 2;
     const auto x = toMono (audio, 0, audio.getNumSamples());
     if (x.empty() || sr <= 0.0) return -1;
@@ -296,12 +297,14 @@ int detectKey (const juce::AudioBuffer<float>& audio, double sr)
 
     int best = 0;
     double bestScore = -2.0;
+    bool bestMajor = false;
     for (int t = 0; t < 12; ++t)
     {
         const double maj = correlate (major, t), min = correlate (minor, t);
-        if (maj > bestScore) { bestScore = maj; best = (t + 9) % 12; }
-        if (min > bestScore) { bestScore = min; best = t; }
+        if (maj > bestScore) { bestScore = maj; best = (t + 9) % 12; bestMajor = true; }
+        if (min > bestScore) { bestScore = min; best = t; bestMajor = false; }
     }
+    if (isMajor != nullptr) *isMajor = bestMajor;
     return best;
 }
 
@@ -312,9 +315,10 @@ int semitonesBetween (int fromKey, int toKey)
     return d > 6 ? d - 12 : d;
 }
 
-juce::String keyName (int minorTonic)
+juce::String keyName (int minorTonic, bool major)
 {
     static const char* names[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    return minorTonic < 0 ? juce::String ("-") : juce::String (names[minorTonic % 12]) + " Min";
+    if (minorTonic < 0) return "-";
+    return juce::String (names[(minorTonic + (major ? 3 : 0)) % 12]) + (major ? " Maj" : " Min");
 }
 }

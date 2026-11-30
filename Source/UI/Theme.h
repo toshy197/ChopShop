@@ -90,6 +90,9 @@ struct LookAndFeel : juce::LookAndFeel_V4
         setColour (juce::TextEditor::textColourId, col::text);
         setColour (juce::CaretComponent::caretColourId, col::accent);
         setColour (juce::ScrollBar::thumbColourId, col::line);
+        setColour (juce::TooltipWindow::backgroundColourId, col::panel);
+        setColour (juce::TooltipWindow::textColourId, col::text);
+        setColour (juce::TooltipWindow::outlineColourId, col::accent);
     }
 };
 
@@ -100,6 +103,7 @@ struct Btn : juce::Component, juce::SettableTooltipClient
     juce::String label;
     std::function<void()> onClick;
     std::function<bool()> isOn, isEnabledNow;
+    std::function<void (juce::Graphics&, juce::Rectangle<float>, juce::Colour)> icon;   // instead of the label
     float textSize = 13.f;
 
     Btn() = default;
@@ -111,7 +115,9 @@ struct Btn : juce::Component, juce::SettableTooltipClient
         const bool usable = ! isEnabledNow || isEnabledNow();
         box (g, getLocalBounds(), on ? col::line : (isMouseOver() && usable ? col::raised.brighter (0.08f) : col::raised),
              on ? col::accent : col::line);
-        drawText (g, label, getLocalBounds().reduced (3, 0), usable ? (on ? juce::Colours::white : col::text) : col::dim, textSize);
+        const auto ink = usable ? (on ? juce::Colours::white : col::text) : col::dim;
+        if (icon) icon (g, getLocalBounds().toFloat().withSizeKeepingCentre (14.f, 14.f), ink);
+        else drawText (g, label, getLocalBounds().reduced (3, 0), ink, textSize);
     }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override  { repaint(); }
@@ -141,6 +147,9 @@ struct Drag : juce::Component, juce::SettableTooltipClient
     std::function<void()> begin, end;
     float def = 0.5f;
     float pixels = 160.f;             // drag distance for the full range
+    bool hoverValue = false;          // knob: the value replaces the name while hovered or dragged
+    bool centred = false;             // knob: the arc grows from the middle
+    bool over = false, held = false;
 
     void paint (juce::Graphics& g) override
     {
@@ -151,21 +160,22 @@ struct Drag : juce::Component, juce::SettableTooltipClient
         if (style == Style::knob)
         {
             const auto label = r.removeFromBottom (14);
-            const auto readout = r.removeFromBottom (12);
+            const auto readout = hoverValue ? juce::Rectangle<int>() : r.removeFromBottom (12);
             const float d = (float) juce::jmin (r.getWidth(), r.getHeight()) - 4.f;
             const auto c = r.toFloat().getCentre();
             constexpr float a0 = -2.4f, a1 = 2.4f;
             juce::Path track, arc;
             track.addCentredArc (c.x, c.y, d * 0.5f, d * 0.5f, 0.f, a0, a1, true);
-            arc.addCentredArc (c.x, c.y, d * 0.5f, d * 0.5f, 0.f, a0, a0 + (a1 - a0) * v, true);
+            const float origin = centred ? (a0 + a1) * 0.5f : a0, tip = a0 + (a1 - a0) * v;
+            arc.addCentredArc (c.x, c.y, d * 0.5f, d * 0.5f, 0.f, juce::jmin (origin, tip), juce::jmax (origin, tip), true);
             g.setColour (col::line);
             g.strokePath (track, juce::PathStrokeType (2.5f));
             g.setColour (col::accent);
             g.strokePath (arc, juce::PathStrokeType (2.5f));
             const float angle = a0 + (a1 - a0) * v;
             g.drawLine (c.x, c.y, c.x + std::sin (angle) * d * 0.38f, c.y - std::cos (angle) * d * 0.38f, 2.f);
-            drawText (g, value, readout, col::dim, 10.5f);
-            drawText (g, name, label, col::text, 11.5f);
+            if (! hoverValue) drawText (g, value, readout, col::dim, 10.5f);
+            drawText (g, hoverValue && (over || held) ? value : name, label, col::text, 11.5f);
             return;
         }
 
@@ -179,8 +189,11 @@ struct Drag : juce::Component, juce::SettableTooltipClient
                   style == Style::bar && v > 0.55f ? col::space : col::text, 12.f);
     }
 
+    void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override  { over = false; repaint(); }
     void mouseDown (const juce::MouseEvent& e) override
     {
+        held = true;
         startValue = get ? get() : 0.f;
         if (begin) begin();
         if (style == Style::bar && set) apply ((float) e.x / (float) juce::jmax (1, getWidth()), e.mods);
@@ -193,7 +206,7 @@ struct Drag : juce::Component, juce::SettableTooltipClient
             apply (startValue + (float) (-e.getDistanceFromDragStartY() + e.getDistanceFromDragStartX())
                                     / (e.mods.isShiftDown() ? pixels * 4.f : pixels), e.mods);
     }
-    void mouseUp (const juce::MouseEvent&) override { if (end) end(); }
+    void mouseUp (const juce::MouseEvent&) override { held = false; if (end) end(); repaint(); }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
         if (begin) begin();

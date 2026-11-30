@@ -79,6 +79,41 @@ float shaped (float x, float exponent) noexcept
     if (x >= 1.f) return 1.f;
     return exponent == 1.f ? x : std::pow (x, exponent);
 }
+
+constexpr float kNudgeAnywhere = 0.75f;
+
+// The slice Nudge puts in place of `ref`; `pick` is 0..1. A neighbour in the same loop, or with
+// `anywhere` any other slice of any loaded loop. Returns `ref` when there is nothing else.
+SliceRef swapped (const Project& pr, SliceRef ref, bool anywhere, float pick) noexcept
+{
+    const int own = (int) pr.loops[(size_t) ref.loop].starts.size();
+    if (! anywhere)
+    {
+        if (own > 1)
+            ref.slice = (ref.slice + (pick < 0.5f ? 1 : own - 1)) % own;
+        return ref;
+    }
+
+    int total = 0, current = 0;
+    for (int l = 0; l < kMaxLoops; ++l)
+    {
+        if (! pr.loops[(size_t) l].loaded()) continue;
+        if (l == ref.loop) current = total + ref.slice;
+        total += (int) pr.loops[(size_t) l].starts.size();
+    }
+    if (total < 2) return ref;
+
+    int index = juce::jmin (total - 2, (int) (pick * (float) (total - 1)));
+    if (index >= current) ++index;
+    for (int l = 0; l < kMaxLoops; ++l)
+    {
+        if (! pr.loops[(size_t) l].loaded()) continue;
+        const int count = (int) pr.loops[(size_t) l].starts.size();
+        if (index < count) return { l, index };
+        index -= count;
+    }
+    return ref;
+}
 }
 
 //==============================================================================
@@ -153,11 +188,7 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double from,
             SliceRef ref = pat.pids[(size_t) c.pid];
             if (! patterns::refExists (pr, ref)) continue;
             if (m.nudge > 0.f && hashUnit (lap, c.start, 0, saltNudge) < m.nudge)
-            {
-                const int count = (int) pr.loops[(size_t) ref.loop].starts.size();
-                if (count > 1)   // always a different slice of the same loop
-                    ref.slice = (ref.slice + 1 + juce::jmin (count - 2, (int) (hashUnit (lap, c.start, 0, saltSlice) * (float) (count - 1)))) % count;
-            }
+                ref = swapped (pr, ref, m.nudge > kNudgeAnywhere, hashUnit (lap, c.start, 0, saltSlice));
 
             float semis = (float) c.pitch;
             if (m.rndPitch > 0.f)
@@ -256,9 +287,12 @@ void Player::start (const Project& pr, const Macros& m, const Event& e)
         const int gated = juce::jmax (1, juce::roundToInt ((float) e.length * gate));
         v.length = juce::jmin (v.length, gated);
 
-        const float tight = 0.25f * juce::jlimit (0.f, 1.f, m.tight);
-        v.fadeIn = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeIn + tight));
-        v.fadeOut = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeOut + tight));
+        // Tight: left of centre ends the hit early and fades it out, right of centre fades it in
+        const float tight = juce::jlimit (-1.f, 1.f, m.tight);
+        const float early = juce::jmax (0.f, -tight), late = juce::jmax (0.f, tight);
+        v.length = juce::jmax (1, juce::roundToInt ((float) v.length * (1.f - 0.6f * early)));
+        v.fadeIn = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeIn + 0.5f * late));
+        v.fadeOut = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeOut + 0.5f * early));
         v.shapeIn = std::pow (2.f, 2.f * c.curveIn);
         v.shapeOut = std::pow (2.f, 2.f * c.curveOut);
         v.gain *= juce::Decibels::decibelsToGain (c.gainDb, -60.f);

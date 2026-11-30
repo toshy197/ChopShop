@@ -18,11 +18,12 @@ SliceResult detectSlices (const juce::AudioBuffer<float>& audio, double sampleRa
 double estimateBpm (int numSamples, double sampleRate);
 
 // Krumhansl-Schmuckler on an FFT chromagram. Returns the tonic of the minor key (major keys are
-// mapped to their relative minor), 0 = C. -1 for silence.
-int detectKey (const juce::AudioBuffer<float>& audio, double sampleRate);
+// mapped to their relative minor), 0 = C. -1 for silence. `major` reports which of the two matched.
+int detectKey (const juce::AudioBuffer<float>& audio, double sampleRate, bool* major = nullptr);
 
 // Shortest signed distance in semitones, -6..+6. 0 if either key is unknown.
 int semitonesBetween (int fromKey, int toKey);
 
-juce::String keyName (int minorTonic);
+// "A Min", or with `major` the relative major "C Maj".
+juce::String keyName (int minorTonic, bool major = false);
 }

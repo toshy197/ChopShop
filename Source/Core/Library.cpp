@@ -26,7 +26,7 @@ bool Library::analyse (LibraryEntry& e)
     const int n = s->length();
     e.seconds = n / s->sampleRate;
     e.bpm = estimateBpm (n, s->sampleRate);
-    e.key = detectKey (s->audio, s->sampleRate);
+    e.key = detectKey (s->audio, s->sampleRate, &e.keyMajor);
     e.peaks.assign (kPeaks, 0.f);
     for (int i = 0; i < kPeaks; ++i)
     {
@@ -130,6 +130,7 @@ void Library::loadCache()
         e.bpm = x.getDoubleAttribute ("bpm");
         e.seconds = x.getDoubleAttribute ("seconds");
         e.key = x.getIntAttribute ("key", -1);
+        e.keyMajor = x.getBoolAttribute ("major");
         e.peaks.clear();
         for (auto& t : juce::StringArray::fromTokens (x.getStringAttribute ("peaks"), ",", ""))
             e.peaks.push_back (t.getFloatValue());
@@ -152,6 +153,7 @@ void Library::saveCache() const
             x->setAttribute ("bpm", e.bpm);
             x->setAttribute ("seconds", e.seconds);
             x->setAttribute ("key", e.key);
+            x->setAttribute ("major", e.keyMajor);
             juce::StringArray p;
             for (float v : e.peaks) p.add (juce::String (v, 3));
             x->setAttribute ("peaks", p.joinIntoString (","));

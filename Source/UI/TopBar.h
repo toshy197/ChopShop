@@ -134,7 +134,8 @@ struct TopBar : juce::Component
         guide.label = "Guide: " + juce::String (cs::guideName (ctx.view.guide.type));
         const int key = cs::masterKey (ctx.view);
         pitch.name = key < 0 ? juce::String ("Pitch")
-                             : "Pitch " + cs::keyName (((key + ctx.view.globalPitch) % 12 + 12) % 12);
+                             : "Pitch " + cs::keyName (((key + ctx.view.globalPitch) % 12 + 12) % 12,
+                                                             cs::masterKeyIsMajor (ctx.view));
         repaint();
         play.repaint();
     }
