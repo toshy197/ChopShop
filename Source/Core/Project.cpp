@@ -489,7 +489,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
             {
                 pat.bars = juce::jlimit (1, 8, s[0].getIntValue());
                 pat.beatsPerBar = juce::jlimit (1, 16, s[1].getIntValue());
-                pat.beatUnit = juce::jlimit (2, 16, s[2].getIntValue());
+                pat.beatUnit = juce::jlimit (1, 16, s[2].getIntValue());
                 pat.division = juce::jlimit (4, 32, s[3].getIntValue());
                 pat.swing = juce::jlimit (0.f, 1.f, s[4].getFloatValue());
                 pat.lengthLocked = s[5].getIntValue() != 0;

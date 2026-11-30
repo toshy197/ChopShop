@@ -210,6 +210,37 @@ int main (int argc, char** argv)
         click (root.sequence.half);
         CHECK (view.pattern.bars == 1, "/2 halves it");
 
+        auto& seq = root.sequence;
+        {
+            const auto before = view.pattern.cells;
+            click (seq.shiftMode);
+            CHECK (seq.shiftBySlice && seq.shiftMode.label == "Slice" && seq.gridRight.getTooltip().startsWith ("Shift by slice"),
+                   "shift mode switches to slice");
+            snapshot (*editor, "05a_shift_slice");
+            click (seq.gridRight);
+            std::vector<int> free;
+            for (int i = 0; i < (int) before.size(); ++i)
+                if (! before[(size_t) i].locked) free.push_back (i);
+            bool places = view.pattern.cells.size() == before.size();
+            for (size_t i = 0; places && i < before.size(); ++i)
+                places = view.pattern.cells[i].start == before[i].start && view.pattern.cells[i].length == before[i].length;
+            CHECK (places && free.size() > 1 && view.pattern.cells[(size_t) free[1]].pid == before[(size_t) free[0]].pid,
+                   "shift by slice keeps the rhythm");
+            click (root.undo);
+            click (seq.shiftMode);
+            CHECK (! seq.shiftBySlice && seq.shiftMode.label == "Grid", "and back to grid");
+        }
+
+        const auto cellCount = view.pattern.cells.size();
+        drag (seq.unit, { 17.f, 13.f }, { 17.f, 160.f });
+        CHECK (view.pattern.beatUnit == 1, "time signature unit goes down to 1");
+        drag (seq.unit, { 17.f, 13.f }, { 17.f, -160.f });
+        CHECK (view.pattern.beatUnit == 16, "and up to 16");
+        doubleClick (seq.unit, { 17.f, 13.f });
+        CHECK (view.pattern.beatUnit == 4, "double-click resets it to 4");
+        for (int i = 0; i < 3; ++i) click (root.undo);
+        CHECK (view.pattern.beatUnit == 4 && view.pattern.cells.size() == cellCount, "undo brings back the clipped cells");
+
         // macros, guide, global pitch
         drag (root.macros.knobs[3], { 20.f, 30.f }, { 20.f, -18.f });
         CHECK (proc.macros().tight > 0.2f, "macro knob drives its parameter");

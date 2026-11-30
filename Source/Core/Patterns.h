@@ -59,9 +59,10 @@ void toggleLock (Project&, int step);                        // on empty space: 
 
 // sequence shape
 void setBars (Project&, int bars);                           // grows by tiling, shrinks by clipping
-void changeDivision (Project&, int division);
-void setTimeSignature (Project&, int beats, int unit);
+void changeDivision (Project&, int division);                // refused if a bar would not be whole steps
+void setTimeSignature (Project&, int beats, int unit);       // unit 1..16; refines the grid if it must
 void shiftGrid (Project&, int steps);                        // rotate the sequence
+void shiftSlices (Project&, int cells);                      // rhythm stays, the sounds move along the cells
 
 // keyboard
 void assignDefaultKeys (Project&);

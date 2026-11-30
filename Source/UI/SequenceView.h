@@ -595,12 +595,13 @@ struct PresetPanel : juce::Component
 struct SequenceView : juce::Component
 {
     Context& ctx;
-    Btn choose, previous { "<", {} }, next { ">", {} }, random { "*", {} }, gridLeft { "<", {} }, gridRight { ">", {} },
+    Btn choose, previous { "<", {} }, next { ">", {} }, random { "*", {} }, gridLeft { "<", {} }, gridRight { ">", {} }, shiftMode { "Grid", {} },
         half { "/2", {} }, twice { "x2", {} }, lock { "Lock len", {} }, rndClear { "Rnd / Clear", {} };
     Drag swing, division, beats, unit;
     CellGrid grid;
     CellBar bar;
     bool fadeIn = true, fadeOut = true;
+    bool shiftBySlice = false;        // the arrows move the sounds along the cells, not the whole sequence
     std::function<void()> openPresets, openRndClear;
 
     explicit SequenceView (Context& c) : ctx (c), grid (c), bar (c)
@@ -610,8 +611,10 @@ struct SequenceView : juce::Component
         next.onClick = [this] { applyPreset (1); };
         random.onClick = [this] { applyPreset (1 + ctx.proc.random().nextInt (pat::kPresets - 1)); };
         random.setTooltip ("Random pattern");
-        gridLeft.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::shiftGrid (p, -1); }); };
-        gridRight.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::shiftGrid (p, 1); }); };
+        gridLeft.onClick = [this] { shift (-1); };
+        gridRight.onClick = [this] { shift (1); };
+        shiftMode.onClick = [this] { shiftBySlice = ! shiftBySlice; showShiftMode(); };
+        showShiftMode();
         half.isEnabledNow = [this] { return ctx.view.pattern.bars > 1; };
         twice.isEnabledNow = [this] { return ctx.view.pattern.bars < 8; };
         half.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::setBars (p, p.pattern.bars / 2); }); };
@@ -645,20 +648,36 @@ struct SequenceView : juce::Component
             const int b = 1 + juce::roundToInt (v * 15.f);
             if (b != ctx.view.pattern.beatsPerBar) ctx.edit ([b] (cs::Project& p) { pat::setTimeSignature (p, b, p.pattern.beatUnit); });
         };
+        // 1, 2, 4, 8, 16
         unit.def = 0.5f;
-        unit.pixels = 60.f;
-        unit.get = [this] { const int u = ctx.view.pattern.beatUnit; return u >= 8 ? 1.f : u >= 4 ? 0.5f : 0.f; };
-        unit.show = [] (float v) { return juce::String (v > 0.75f ? 8 : v > 0.25f ? 4 : 2); };
+        unit.pixels = 80.f;
+        unit.get = [this] { return (float) std::log2 ((float) juce::jlimit (1, 16, ctx.view.pattern.beatUnit)) / 4.f; };
+        unit.show = [] (float v) { return juce::String (1 << juce::roundToInt (v * 4.f)); };
         unit.set = [this] (float v, const juce::ModifierKeys&)
         {
-            const int u = v > 0.75f ? 8 : v > 0.25f ? 4 : 2;
+            const int u = 1 << juce::roundToInt (v * 4.f);
             if (u != ctx.view.pattern.beatUnit) ctx.edit ([u] (cs::Project& p) { pat::setTimeSignature (p, p.pattern.beatsPerBar, u); });
         };
 
-        for (auto* comp : std::initializer_list<juce::Component*> { &choose, &previous, &next, &random, &swing, &gridLeft, &gridRight,
+        for (auto* comp : std::initializer_list<juce::Component*> { &choose, &previous, &next, &random, &swing, &gridLeft, &shiftMode, &gridRight,
                  &half, &twice, &division, &beats, &unit, &lock, &rndClear, &grid })
             addAndMakeVisible (comp);
         addChildComponent (bar);
+    }
+
+    void shift (int by)
+    {
+        const bool slices = shiftBySlice;
+        ctx.edit ([slices, by] (cs::Project& p) { if (slices) pat::shiftSlices (p, by); else pat::shiftGrid (p, by); });
+    }
+
+    void showShiftMode()
+    {
+        shiftMode.label = shiftBySlice ? "Slice" : "Grid";
+        const auto tip = juce::String (shiftBySlice ? "Shift by slice" : "Shift by grid step")
+                         + juce::String::fromUTF8 (" \xc2\xb7 click to switch");
+        for (auto* b : { &gridLeft, &shiftMode, &gridRight }) b->setTooltip (tip);
+        shiftMode.repaint();
     }
 
     void applyPreset (int delta)
@@ -687,7 +706,6 @@ struct SequenceView : juce::Component
     void paint (juce::Graphics& g) override
     {
         box (g, getLocalBounds(), col::panel);
-        drawText (g, "Grid", { gridLeft.getRight(), 10, gridRight.getX() - gridLeft.getRight(), 26 }, col::text, 12.f);
         drawText (g, "/", { beats.getRight(), 10, unit.getX() - beats.getRight(), 26 }, col::dim, 14.f);
         drawText (g, juce::String (ctx.view.pattern.bars) + (ctx.view.pattern.bars == 1 ? " bar" : " bars"),
                   { half.getX() - 66, 10, 60, 26 }, col::dim, 12.f, juce::Justification::centredRight);
@@ -712,7 +730,8 @@ struct SequenceView : juce::Component
         right (division, 56, 12);
         right (twice, 30, 2);
         right (half, 30, 72);
-        right (gridRight, 26, 40);
+        right (gridRight, 26, 1);
+        right (shiftMode, 46, 1);
         right (gridLeft, 26, 12);
         right (swing, 100);
 

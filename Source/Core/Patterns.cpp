@@ -588,11 +588,17 @@ void setBars (Project& pr, int bars)
     sanitize (p);
 }
 
+// A bar has to be a whole number of grid steps, or the loop drifts against the host.
+static bool barFits (const Pattern& p, int division)
+{
+    return (p.beatsPerBar * division) % juce::jmax (1, p.beatUnit) == 0;
+}
+
 void changeDivision (Project& pr, int division)
 {
     auto& p = pr.pattern;
     if (division != 4 && division != 8 && division != 16 && division != 32) return;
-    if (division == p.division) return;
+    if (division == p.division || ! barFits (p, division)) return;
     const double scale = (double) division / p.division;
     p.division = division;
     for (auto& c : p.cells)
@@ -609,7 +615,10 @@ void setTimeSignature (Project& pr, int beats, int unit)
 {
     auto& p = pr.pattern;
     p.beatsPerBar = juce::jlimit (1, 16, beats);
-    p.beatUnit = unit == 8 || unit == 16 || unit == 2 ? unit : 4;
+    p.beatUnit = unit == 1 || unit == 2 || unit == 8 || unit == 16 ? unit : 4;
+    int division = p.division;
+    while (! barFits (p, division) && division < 32) division *= 2;   // e.g. 7/8 on a 1/4 grid
+    changeDivision (pr, division);
     sanitize (p);
 }
 
@@ -634,6 +643,23 @@ void shiftGrid (Project& pr, int steps)
     }
     p.cells = std::move (out);
     sanitize (p);
+}
+
+void shiftSlices (Project& pr, int by)
+{
+    auto& cells = pr.pattern.cells;
+    std::vector<int> free;
+    for (int i = 0; i < (int) cells.size(); ++i)
+        if (! cells[(size_t) i].locked && cells[(size_t) i].pid >= 0)
+            free.push_back (i);
+    const int n = (int) free.size();
+    if (n < 2 || by % n == 0) return;
+
+    std::vector<Cell> sounds;
+    for (int i : free) sounds.push_back (cells[(size_t) i]);
+    for (int k = 0; k < n; ++k)
+        copyModifiers (sounds[(size_t) (((k - by) % n + n) % n)], cells[(size_t) free[(size_t) k]]);
+    pr.pattern.preset = -1;
 }
 
 //==============================================================================

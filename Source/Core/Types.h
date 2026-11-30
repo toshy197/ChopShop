@@ -98,7 +98,7 @@ struct Pattern
 {
     int bars = 1;
     int beatsPerBar = 4;
-    int beatUnit = 4;
+    int beatUnit = 4;             // 1, 2, 4, 8, 16
     int division = 16;            // grid step note value: 4, 8, 16, 32
     float swing = 0.0f;           // 0..1
     bool lengthLocked = false;    // randomise keeps `bars`

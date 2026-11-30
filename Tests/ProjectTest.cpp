@@ -192,6 +192,23 @@ static void testCellOps()
     CHECK (p.cells.size() == 5 && p.cells[0].start == 0 && p.cells[0].length == 2 && wellFormed (sp.project), "shift wraps");
     sp.edit ([] (Project& pr) { pat::setTimeSignature (pr, 3, 4); });
     CHECK (p.totalSteps() == 12 && wellFormed (sp.project), "3/4");
+    sp.edit ([] (Project& pr) { pat::setTimeSignature (pr, 4, 1); });
+    CHECK (p.beatUnit == 1 && p.totalSteps() == 64 && wellFormed (sp.project), "4/1");
+    sp.edit ([] (Project& pr) { pat::changeDivision (pr, 4); pat::setTimeSignature (pr, 7, 8); });
+    CHECK (p.division == 8 && p.totalSteps() == 7 && wellFormed (sp.project), "7/8 refines a 1/4 grid");
+    sp.edit ([] (Project& pr) { pat::changeDivision (pr, 4); });
+    CHECK (p.division == 8, "a grid that cannot hold the bar is refused");
+    sp.edit ([] (Project& pr) { pat::setTimeSignature (pr, 4, 4); pat::changeDivision (pr, 16); });
+
+    reset();
+    const auto before = p.cells;
+    sp.edit ([] (Project& pr) { pr.pattern.cells[0].repeats = 3; pat::shiftSlices (pr, 1); });
+    CHECK (p.cells[1].repeats == 3 && p.cells[1].pid == before[0].pid && p.cells[0].pid == before[3].pid
+               && p.cells[1].start == before[1].start && p.cells[0].repeats == 1,
+           "shift by slice moves the sounds, not the rhythm");
+    sp.edit ([] (Project& pr) { pr.pattern.cells[2].locked = true; pat::shiftSlices (pr, -1); });
+    CHECK (p.cells[2].pid == before[1].pid && p.cells[0].repeats == 3 && p.cells[1].pid == before[2].pid,
+           "shift by slice steps over locked cells");
 
     reset();
     sp.edit ([&] (Project& pr) { pat::randomizeFades (pr, rng, false, true); });
