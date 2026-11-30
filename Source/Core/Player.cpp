@@ -445,7 +445,7 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
         Event e;
         e.at = juce::jlimit (0, n - 1, meta.samplePosition);
         e.note = msg.getNoteNumber();
-        const int key = e.note - kRootNote;
+        const int key = e.note;
         if (msg.isNoteOn())
         {
             if (key < 0 || key >= kKeys) continue;

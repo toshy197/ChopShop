@@ -36,8 +36,8 @@ static void testLoading()
     CHECK (sp.project.loops[0].loaded() && sp.project.loops[0].starts.size() == 8, "load: sliced");
     CHECK (std::abs (sp.project.loops[0].tempo - 120.0) < 0.01, "load: tempo detected");
     CHECK (! sp.project.pattern.cells.empty() && wellFormed (sp.project), "load: first loop makes a sequence");
-    CHECK (sp.project.keyMap[0] == (SliceRef { 0, 0 }) && sp.project.keyMap[7] == (SliceRef { 0, 7 })
-           && ! sp.project.keyMap[8].valid(), "load: default keys");
+    CHECK (sp.project.keyMap[kRootNote] == (SliceRef { 0, 0 }) && sp.project.keyMap[kRootNote + 7] == (SliceRef { 0, 7 })
+           && ! sp.project.keyMap[kRootNote + 8].valid() && ! sp.project.keyMap[kRootNote - 1].valid(), "load: default keys from C3");
 
     SharedProject again;
     load (again, 0);
@@ -316,6 +316,38 @@ static void testInOrder()
     }
 }
 
+static void testSplitCell()
+{
+    SharedProject sp;
+    load (sp, 0);                                     // 8 slices, two steps each
+    sp.edit ([] (Project& p) { pat::layOutInOrder (p, 0); });
+    const auto& p = sp.project;
+    const auto cell = p.pattern.cells[3];
+    const int from = p.loops[0].starts[3], to = p.loops[0].starts[4], cut = (from + to) / 2;
+    CHECK (sp.splitCell (3, cut), "split: done");
+    const auto& cells = p.pattern.cells;
+    CHECK (p.loops[0].starts.size() == 9 && p.loops[0].starts[4] == cut, "split: a marker where it was cut");
+    CHECK (cells.size() == 9 && cells[3].start == 6 && cells[3].length == 1 && cells[4].start == 7 && cells[4].length == 1
+               && pat::refOf (p, cells[3]) == (SliceRef { 0, 3 }) && pat::refOf (p, cells[4]) == (SliceRef { 0, 4 })
+               && pat::refOf (p, cells[5]) == (SliceRef { 0, 5 }) && p.keyMap[kRootNote + 5] == (SliceRef { 0, 6 }),
+           "split: the cell in two, later slices and keys renumbered");
+    CHECK (std::abs (cells[4].start + cells[4].offset - (cell.start + cell.offset + 1.0)) < 0.01, "split: the second part sounds where the cut was");
+    CHECK (wellFormed (p), "split: well formed");
+    CHECK (! sp.splitCell (3, cut), "split: a one-step cell is not cut again");
+    sp.undo();
+    CHECK (p.loops[0].starts.size() == 8 && cells.size() == 8, "split: undoable");
+
+    // a project saved before 0.8 kept 48 keys from C3
+    auto tree = sp.toValueTree();
+    auto patternTree = tree.getChildWithName ("PATTERN");
+    juce::StringArray old;
+    for (int i = 0; i < 48; ++i) old.add (i == 0 ? "0:3" : "-1:-1");
+    patternTree.setProperty ("keys", old.joinIntoString (";"), nullptr);
+    SharedProject loaded;
+    loaded.fromValueTree (tree);
+    CHECK (loaded.snapshot().keyMap[kRootNote] == (SliceRef { 0, 3 }) && ! loaded.snapshot().keyMap[0].valid(), "keys: old projects keep their notes");
+}
+
 static void testMoveMarker()
 {
     SharedProject sp;
@@ -339,12 +371,12 @@ static void testMarkersAndUndo()
     SharedProject sp;
     load (sp, 0);
     const auto before = sp.project.loops[0].starts;
-    const SliceRef keyed = sp.project.keyMap[5];
+    const SliceRef keyed = sp.project.keyMap[kRootNote + 5];
     sp.addMarker (0, before[2] + 2000);
     CHECK (sp.project.loops[0].starts.size() == before.size() + 1, "marker added");
-    CHECK (sp.project.keyMap[5] == (SliceRef { 0, keyed.slice + 1 }), "marker: refs follow the audio");
+    CHECK (sp.project.keyMap[kRootNote + 5] == (SliceRef { 0, keyed.slice + 1 }), "marker: refs follow the audio");
     sp.removeMarker (0, 3);
-    CHECK (sp.project.loops[0].starts == before && sp.project.keyMap[5] == keyed, "marker removed");
+    CHECK (sp.project.loops[0].starts == before && sp.project.keyMap[kRootNote + 5] == keyed, "marker removed");
 
     SliceSettings s;
     s.mode = SliceMode::Fixed;
@@ -446,6 +478,7 @@ int main()
     testInOrder();
     testMarkersAndUndo();
     testMoveMarker();
+    testSplitCell();
     testProcessed();
     testState();
     return testResult();

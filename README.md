@@ -68,7 +68,8 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 - By default, bus 1 holds a delay and bus 2 a reverb, both 100 % wet.
 
 **Keyboard**
-- MIDI C1–B4 plays one slice per key.
+- Every MIDI note, C0 to G10, named as in FL Studio (C5 is middle C). Four octaves show at a time; a thin bar above them shows all 128 notes and which have a slice.
+- The default map puts the slices on C3 and up.
 - Drag a slice from a circle onto a key to assign it; right-click a key to clear it.
 - *Randomize keys* and *Reset keys*.
 - Keys play the slice dry: bus sends belong to sequence cells. Effects on the master chain apply to keys too.
@@ -93,6 +94,9 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 | Sequence | drag a cell onto another | swap their contents |
 | Sequence | click a cell | hear it with its own pitch, gain and bus sends |
 | Sequence | Delete (or Backspace) | remove the selected cell and select the next one |
+| Sequence | Alt + click on a cell | cut its slice there; the cell splits so playback stays the same |
+| Slice strip (loop panel) | wheel / Shift + wheel / drag the bar below | zoom around the pointer / scroll / move the view |
+| Keyboard | `<` `>`, wheel, or click the bar of all notes | move the four-octave window |
 | Slice strip (loop panel) | click a slice, type in the box, Enter | set where the slice starts, in seconds or ms |
 | Slice strip (loop panel) | Delete | remove the selected slice's marker |
 | Keyboard | point at or play a key | the strip above shows its slice and where it sits in the loop |
@@ -151,7 +155,7 @@ These choices are not documented anywhere else and may differ from what you expe
 - A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
 - AU, CLAP, an installer, macOS and Linux.
 
-## Verification status (2026-11-30, v0.7.0)
+## Verification status (2026-11-30, v0.8.0)
 
 | Check | Result |
 |---|---|

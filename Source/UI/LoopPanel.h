@@ -340,10 +340,11 @@ struct WaveStrip : juce::Component
 {
     Context& ctx;
     LoopPanel& panel;
-    int dragging = 0;                // 1 = range start, 2 = range end
+    int dragging = 0;                // 1 = range start, 2 = range end, 3 = the zoom bar
     int selected = -1;               // selected slice
     uint64_t shownId = 0;            // the audio the selection belongs to
     juce::TextEditor startBox;
+    double viewStart = 0.0, viewEnd = 1.0;   // the part of the loop shown, as fractions of its length
 
     WaveStrip (Context& c, LoopPanel& p) : ctx (c), panel (p)
     {
@@ -359,7 +360,7 @@ struct WaveStrip : juce::Component
     void refresh()
     {
         const auto& l = panel.loop();
-        if (l.id != shownId) { shownId = l.id; selected = -1; }   // another loop, or new audio
+        if (l.id != shownId) { shownId = l.id; selected = -1; viewStart = 0.0; viewEnd = 1.0; }   // another loop, or new audio
         showStart();
         repaint();
     }
@@ -406,17 +407,53 @@ struct WaveStrip : juce::Component
 
     void resized() override { startBox.setBounds (534, 4, 80, 22); }
 
-    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (16.f, 8.f).withTrimmedTop (22.f); }
+    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (16.f, 8.f).withTrimmedTop (22.f).withTrimmedBottom (10.f); }
+    juce::Rectangle<float> overviewBar() const { return getLocalBounds().toFloat().reduced (16.f, 8.f).removeFromBottom (6.f); }
+    double lengthInSamples() const { return (double) juce::jmax (1, panel.loop().source->length()); }
 
     float xOf (int sample) const
     {
         const auto a = area();
-        return a.getX() + a.getWidth() * (float) sample / (float) juce::jmax (1, panel.loop().source->length());
+        return a.getX() + a.getWidth() * (float) ((sample / lengthInSamples() - viewStart) / (viewEnd - viewStart));
     }
     int sampleAt (float x) const
     {
         const auto a = area();
-        return juce::roundToInt (juce::jlimit (0.f, 1.f, (x - a.getX()) / a.getWidth()) * (float) panel.loop().source->length());
+        const double f = viewStart + (viewEnd - viewStart) * juce::jlimit (0.0, 1.0, (double) ((x - a.getX()) / a.getWidth()));
+        return juce::roundToInt (f * lengthInSamples());
+    }
+
+    // Wheel: zoom around the pointer. Shift-wheel or sideways: scroll. The bar underneath shows the
+    // part in view and can be dragged.
+    void setView (double start, double span)
+    {
+        span = juce::jlimit (juce::jmin (1.0, 2048.0 / lengthInSamples()), 1.0, span);
+        viewStart = juce::jlimit (0.0, 1.0 - span, start);
+        viewEnd = viewStart + span;
+        repaint();
+    }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        if (! panel.loop().loaded()) return;
+        const double span = viewEnd - viewStart;
+        if (w.deltaX != 0.f || e.mods.isShiftDown())
+        {
+            const float delta = w.deltaX != 0.f ? w.deltaX : w.deltaY;
+            setView (viewStart - (double) delta * span * 0.5, span);
+        }
+        else if (w.deltaY != 0.f)
+        {
+            const auto a = area();
+            const double at = viewStart + span * juce::jlimit (0.0, 1.0, (double) ((e.position.x - a.getX()) / a.getWidth()));
+            const double next = span * (w.deltaY > 0.f ? 0.8 : 1.25);
+            setView (at - (at - viewStart) / span * next, next);
+        }
+    }
+    void showAround (float x)
+    {
+        const auto b = overviewBar();
+        const double span = viewEnd - viewStart;
+        setView ((double) ((x - b.getX()) / b.getWidth()) - span * 0.5, span);
     }
     int sliceAt (float x) const
     {
@@ -443,7 +480,7 @@ struct WaveStrip : juce::Component
         const auto a = area();
         drawText (g, l.name + "   " + juce::String ((int) l.starts.size()) + " slices   " + juce::String (panel.length(), 2) + " s",
                   { 16, 6, 400, 18 }, col::text, 12.f, juce::Justification::centredLeft);
-        drawText (g, "click: play / select    double-click: add / remove marker    Delete: remove the selected marker",
+        drawText (g, "click: select    double-click: add / remove marker    Delete: remove it    wheel: zoom    shift-wheel: scroll",
                   { getWidth() - 576, 6, 560, 18 }, col::dim, 11.f, juce::Justification::centredRight);
         if (selected >= 0)
         {
@@ -452,11 +489,23 @@ struct WaveStrip : juce::Component
             drawText (g, "s", { 618, 6, 12, 18 }, col::dim, 12.f, juce::Justification::centredLeft);
         }
 
+        if (viewEnd - viewStart < 1.0)
+        {
+            const auto b = overviewBar();
+            g.setColour (col::line);
+            g.fillRect (b);
+            g.setColour (col::accent);
+            g.fillRect (b.getX() + b.getWidth() * (float) viewStart, b.getY(), juce::jmax (4.f, b.getWidth() * (float) (viewEnd - viewStart)), b.getHeight());
+        }
+
         box (g, a.toNearestInt(), col::space);
+        juce::Graphics::ScopedSaveState clipped (g);
+        g.reduceClipRegion (a.toNearestInt());
         const int n = (int) l.starts.size();
         for (int i = 0; i < n; ++i)
         {
             const int from = l.starts[(size_t) i], to = i + 1 < n ? l.starts[(size_t) i + 1] : l.end;
+            if (xOf (to) < a.getX() || xOf (from) > a.getRight()) continue;
             g.setColour (sliceColour (ctx.selectedLoop, (float) i / (float) n));
             drawWave (g, *l.source, from, to, { xOf (from), a.getY() + 4.f, xOf (to) - xOf (from), a.getHeight() - 8.f });
             g.setColour (col::accent);
@@ -487,6 +536,12 @@ struct WaveStrip : juce::Component
     {
         dragging = 0;
         if (! panel.loop().loaded()) return;
+        if (viewEnd - viewStart < 1.0 && overviewBar().expanded (0.f, 4.f).contains (e.position))
+        {
+            dragging = 3;
+            showAround (e.position.x);
+            return;
+        }
         if (std::abs (e.position.x - rangeX (true) - 6.f) < 9.f && std::abs (e.position.y - area().getCentreY()) < 16.f) dragging = 1;
         else if (std::abs (e.position.x - rangeX (false) + 6.f) < 9.f && std::abs (e.position.y - area().getCentreY()) < 16.f) dragging = 2;
         else if (const int s = sliceAt (e.position.x); s >= 0 && e.getNumberOfClicks() == 1)
@@ -499,6 +554,7 @@ struct WaveStrip : juce::Component
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (dragging == 0) return;
+        if (dragging == 3) { showAround (e.position.x); return; }
         const float v = (float) sampleAt (e.position.x) / (float) panel.loop().source->length();
         (dragging == 1 ? panel.from : panel.to).set (v, e.mods);
         repaint();
@@ -507,8 +563,7 @@ struct WaveStrip : juce::Component
     {
         const auto& l = panel.loop();
         if (! l.loaded()) return;
-        const float a = area().getWidth();
-        const int near = juce::roundToInt (5.f / a * (float) l.source->length());   // 5 px
+        const int near = juce::roundToInt (5.0 / area().getWidth() * (viewEnd - viewStart) * lengthInSamples());   // 5 px
         const int at = sampleAt (e.position.x);
         int marker = -1;
         for (int i = 1; i < (int) l.starts.size(); ++i)

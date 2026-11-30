@@ -32,12 +32,37 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
     juce::Point<float> downAt;
     float downValue = 0.f;
     float shownHead = -1.f, shownGate = 1.f;   // playhead and Gate macro, as last drawn
+    float splitX = -1.f;                      // where Alt-click would cut, -1 when it would not
 
     explicit CellGrid (Context& c) : ctx (c)
     {
         shownGate = gateMacro();
         setWantsKeyboardFocus (true);
     }
+
+    // The source sample under x in cell i, as its waveform is drawn; -1 where it cannot be cut.
+    int sampleUnder (int i, float x) const
+    {
+        if (i < 0 || i >= (int) pattern().cells.size()) return -1;
+        const auto& c = pattern().cells[(size_t) i];
+        const auto ref = pat::refOf (ctx.view, c);
+        if (c.locked || c.repeats > 1 || c.length < 2 || ! pat::refExists (ctx.view, ref)) return -1;
+        const auto& l = ctx.view.loops[(size_t) ref.loop];
+        const int n = (int) l.starts.size();
+        const int from = l.starts[(size_t) ref.slice], to = ref.slice + 1 < n ? l.starts[(size_t) ref.slice + 1] : l.end;
+        const auto r = cellBounds (i);
+        const int sample = from + juce::roundToInt (juce::jlimit (0.f, 1.f, (x - r.getX()) / juce::jmax (1.f, r.getWidth())) * (float) (to - from));
+        return sample - from >= cs::kMinSliceSamples && to - sample >= cs::kMinSliceSamples ? sample : -1;
+    }
+
+    void showSplit (juce::Point<float> p, bool alt)
+    {
+        int cell = -1;
+        if (alt && getLocalBounds().toFloat().contains (p)) hit (p, cell);
+        const float x = sampleUnder (cell, p.x) >= 0 ? p.x : -1.f;
+        if (x != splitX) { splitX = x; repaint(); }
+    }
+    void modifierKeysChanged (const juce::ModifierKeys& mods) override { showSplit (getMouseXYRelative().toFloat(), mods.isAltDown()); }
 
     // Delete removes the selected cell and selects the one after it, so it can be pressed again.
     bool keyPressed (const juce::KeyPress& k) override
@@ -240,6 +265,13 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
             g.setColour (juce::Colours::white);
             g.fillRect (shownHead * w, 0.f, 1.5f, h);
         }
+        if (splitX >= 0.f)
+        {
+            const float dashes[] { 4.f, 3.f };
+            g.setColour (col::warn);
+            g.drawDashedLine ({ splitX, 0.f, splitX, h }, dashes, 2, 1.5f);
+            drawText (g, "cut", juce::Rectangle<int> ((int) splitX + 3, 2, 30, 14), col::warn, 10.f, juce::Justification::centredLeft);
+        }
     }
 
     void mouseMove (const juce::MouseEvent& e) override
@@ -248,12 +280,14 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         const auto z = hit (e.position, cell);
         const int step = z == Zone::empty ? stepAt (e.position.x) : -1;
         if (step != hoverStep) { hoverStep = step; repaint(); }
+        showSplit (e.position, e.mods.isAltDown());
+        if (splitX >= 0.f) { setMouseCursor (juce::MouseCursor::IBeamCursor); return; }
         setMouseCursor (z == Zone::leftEdge || z == Zone::rightEdge || z == Zone::fadeIn || z == Zone::fadeOut || z == Zone::gate
                             ? juce::MouseCursor::LeftRightResizeCursor
                             : z == Zone::curveIn || z == Zone::curveOut ? juce::MouseCursor::UpDownResizeCursor
                                                                         : juce::MouseCursor::NormalCursor);
     }
-    void mouseExit (const juce::MouseEvent&) override { hoverStep = -1; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hoverStep = -1; splitX = -1.f; repaint(); }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -262,6 +296,16 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         downAt = e.position;
         ctx.beginGesture();
         ctx.selectedCell = active;
+
+        if (e.mods.isAltDown() && active >= 0)        // Alt-click: cut the slice here
+        {
+            if (const int sample = sampleUnder (active, e.position.x); sample >= 0)
+                ctx.proc.shared.splitCell (active, sample);
+            splitX = -1.f;
+            zone = Zone::none;
+            ctx.sync();
+            return;
+        }
 
         if (active >= 0)
         {
@@ -789,7 +833,7 @@ struct SequenceView : juce::Component
         drawText (g, juce::String (ctx.view.pattern.bars) + (ctx.view.pattern.bars == 1 ? " bar" : " bars"),
                   { half.getX() - 66, 10, 60, 26 }, col::dim, 12.f, juce::Justification::centredRight);
         if (bar.cell() == nullptr)
-            drawText (g, "double-click: cut / add    right-click: lock    drag: move    ctrl-drag: all cells    Delete: remove the selected cell",
+            drawText (g, "double-click: cut / add    right-click: lock    drag: move    ctrl-drag: all cells    Delete: remove the selected cell    alt-click: cut the slice there",
                       { 8, getHeight() - 32, getWidth() - 16, 24 }, col::dim, 11.f);
     }
 

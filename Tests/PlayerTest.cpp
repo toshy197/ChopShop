@@ -47,7 +47,7 @@ static Project makeProject()
     l.starts = { 0, kSlice, 2 * kSlice, 3 * kSlice };
     l.slicing.declickMs = 0.f;
     for (int i = 0; i < 4; ++i)
-        pr.keyMap[(size_t) i] = { 0, i };
+        pr.keyMap[(size_t) (kRootNote + i)] = { 0, i };
     return pr;
 }
 

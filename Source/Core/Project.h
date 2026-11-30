@@ -43,6 +43,11 @@ public:
     void reslice (int slot, const SliceSettings&);
     void addMarker (int slot, int sample);
     void removeMarker (int slot, int index);
+    // Cuts the slice of `cell` at `sample` (a new marker) and the cell in two at the step where
+    // that point sounds; the second part plays the new slice with an offset, so playback is unchanged.
+    // False (nothing done) for a locked or repeated cell, one shorter than two steps, or a cut too
+    // close to an end of the slice.
+    bool splitCell (int cell, int sample);
     // Moves where slice `index` starts, kept at least kMinSliceSamples from its neighbours.
     void moveMarker (int slot, int index, int sample);
     void clearAll();

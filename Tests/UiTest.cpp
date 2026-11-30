@@ -4,6 +4,8 @@
 #include "Core/AudioFiles.h"
 #include "UI/Editor.h"
 
+constexpr int KeyboardViewMaxFirst = ui::KeyboardView::kMaxFirst;
+
 using namespace cs;
 using juce::File;
 using juce::ModifierKeys;
@@ -133,6 +135,17 @@ int main (int argc, char** argv)
         for (int i = 0; ordered && i < (int) cells.size(); ++i)
             ordered = patterns::refOf (view, cells[(size_t) i]) == (SliceRef { 0, i });
         CHECK (ordered, "in order lays out the loop's slices");
+        {
+            const auto r = grid.cellBounds (2);
+            const auto alt = ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::altModifier);
+            const auto slicesBefore = view.loops[0].starts.size(), cellsBefore = cells.size();
+            grid.mouseMove (mouse (grid, r.getCentre(), r.getCentre(), alt));
+            CHECK (grid.splitX >= 0.f, "alt shows where a cut would go");
+            snapshot (*editor, "04b_cut_guide");
+            click (grid, r.getCentre(), alt);
+            CHECK (view.loops[0].starts.size() == slicesBefore + 1 && cells.size() == cellsBefore + 1, "alt-click cuts a slice and its cell");
+            click (root.undo);
+        }
         click (root.undo);
         CHECK (cells.size() == 4 && view.pattern.preset == 0, "and undo brings the preset back");
 
@@ -478,6 +491,12 @@ int main (int argc, char** argv)
             click (root.undo);
             click (root.undo);
             CHECK (view.loops[0].starts.size() == 16 && view.loops[0].starts[3] == was, "and it all undoes");
+            juce::MouseWheelDetails in {};
+            in.deltaY = 0.1f;
+            for (int i = 0; i < 6; ++i) strip.mouseWheelMove (mouse (strip, where, where, {}), in);
+            CHECK (strip.viewEnd - strip.viewStart < 0.3 && strip.viewStart > 0.0, "the wheel zooms the slice strip around the pointer");
+            snapshot (*editor, "11b_strip_zoom");
+            strip.setView (0.0, 1.0);
         }
         click (panel.close);
         CHECK (! root.loopPanel.isVisible() && root.sequence.isVisible(), "panel closes");
@@ -485,17 +504,33 @@ int main (int argc, char** argv)
         // keyboard
         click (root.tabs[1]);
         CHECK (root.keyboard.isVisible(), "keyboard tab");
-        drop (root.keyboard, ui::sliceDrag ({ 1, 2 }), root.keyboard.keyBounds (13).getCentre().toInt());
-        CHECK (view.keyMap[13] == (SliceRef { 1, 2 }), "drop a slice on a key");
-        click (root.keyboard, root.keyboard.keyBounds (40).getCentre(), ModifierKeys::rightButtonModifier);
-        CHECK (! view.keyMap[40].valid(), "right-click clears a key");
         auto& kb = root.keyboard;
-        kb.mouseMove (mouse (kb, kb.keyBounds (13).getCentre(), kb.keyBounds (13).getCentre(), {}));
-        CHECK (kb.focusKey() == 13, "keyboard: pointing at a key shows its slice");
+        const int c3 = kRootNote;
+        CHECK (kb.firstKey == c3, "keyboard opens on C3");
+        drop (kb, ui::sliceDrag ({ 1, 2 }), kb.keyBounds (c3 + 13).getCentre().toInt());
+        CHECK (view.keyMap[(size_t) (c3 + 13)] == (SliceRef { 1, 2 }), "drop a slice on a key");
+        click (kb, kb.keyBounds (c3 + 40).getCentre(), ModifierKeys::rightButtonModifier);
+        CHECK (! view.keyMap[(size_t) (c3 + 40)].valid(), "right-click clears a key");
+        kb.mouseMove (mouse (kb, kb.keyBounds (c3 + 13).getCentre(), kb.keyBounds (c3 + 13).getCentre(), {}));
+        CHECK (kb.focusKey() == c3 + 13, "keyboard: pointing at a key shows its slice");
         snapshot (*editor, "12_keyboard");
         kb.mouseExit (mouse (kb, { -5.f, -5.f }, { -5.f, -5.f }, {}));
-        click (kb, kb.keyBounds (2).getCentre());
-        CHECK (kb.focusKey() == 2, "keyboard: the last key played stays shown");
+        click (kb, kb.keyBounds (c3 + 2).getCentre());
+        CHECK (kb.focusKey() == c3 + 2, "keyboard: the last key played stays shown");
+
+        click (kb.higher);
+        CHECK (kb.firstKey == c3 + 12, "keyboard: an octave up");
+        click (kb, { kb.bar().getX() + 2.f, kb.bar().getCentreY() });
+        CHECK (kb.firstKey == 0, "keyboard: the bar jumps to the lowest octaves");
+        juce::MouseWheelDetails notch {};
+        notch.deltaY = 0.1f;
+        for (int i = 0; i < 12; ++i)
+            kb.mouseWheelMove (mouse (kb, kb.keys().getCentre(), kb.keys().getCentre(), {}), notch);
+        CHECK (kb.firstKey == KeyboardViewMaxFirst && ! kb.keyBounds (127).isEmpty(), "keyboard: the wheel reaches G10");
+        snapshot (*editor, "12a_keyboard_top");
+        click (kb, kb.keyBounds (127).getCentre());
+        CHECK (kb.focusKey() == 127, "keyboard: the highest MIDI note plays");
+        kb.setFirstKey (c3);
 
         // effects
         click (root.tabs[2]);

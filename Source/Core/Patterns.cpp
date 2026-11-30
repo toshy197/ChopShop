@@ -732,7 +732,7 @@ void shiftSlices (Project& pr, int by)
 void assignDefaultKeys (Project& pr)
 {
     pr.keyMap.fill ({});
-    int key = 0;
+    int key = kRootNote;
     for (int l = 0; l < kMaxLoops; ++l)
     {
         if (! pr.loops[(size_t) l].loaded()) continue;
@@ -753,8 +753,8 @@ void randomizeKeys (Project& pr, juce::Random& rng)
         std::swap (all[i - 1], all[(size_t) rng.nextInt ((int) i)]);
 
     pr.keyMap.fill ({});
-    for (size_t i = 0; i < all.size() && i < (size_t) kKeys; ++i)
-        pr.keyMap[i] = all[i];
+    for (size_t i = 0; i < all.size() && kRootNote + (int) i < kKeys; ++i)
+        pr.keyMap[(size_t) kRootNote + i] = all[i];
 }
 
 //==============================================================================
