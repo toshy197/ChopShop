@@ -121,15 +121,20 @@ constexpr int degrees (std::initializer_list<int> steps)
     return mask;
 }
 
-constexpr int scaleMasks[kScales] {
-    0xfff,
-    degrees ({ 0 }),
-    degrees ({ 0, 7 }),
-    degrees ({ 0, 3, 5, 7, 10 }),
-    degrees ({ 0, 2, 3, 5, 7, 10 }),
-    degrees ({ 0, 2, 4, 5, 7, 9, 11 }),
-    degrees ({ 0, 2, 3, 5, 7, 8, 10 }),
-    degrees ({ 0, 2, 4, 6, 8, 10 }),
+constexpr int scaleMasks[kCustomScale] {
+    0xfff,                                       // chromatic
+    degrees ({ 0, 2, 4, 5, 7, 9, 11 }),          // major
+    degrees ({ 0, 2, 3, 5, 7, 8, 10 }),          // minor
+    degrees ({ 0, 2, 3, 5, 7, 9, 10 }),          // dorian
+    degrees ({ 0, 1, 3, 5, 7, 8, 10 }),          // phrygian
+    degrees ({ 0, 2, 4, 6, 7, 9, 11 }),          // lydian
+    degrees ({ 0, 2, 4, 5, 7, 9, 10 }),          // mixolydian
+    degrees ({ 0, 2, 3, 5, 7, 8, 11 }),          // harmonic minor
+    degrees ({ 0, 2, 4, 7, 9 }),                 // major pentatonic
+    degrees ({ 0, 3, 5, 7, 10 }),                // minor pentatonic
+    degrees ({ 0, 3, 5, 6, 7, 10 }),             // blues
+    degrees ({ 0, 7 }),                          // fifths
+    degrees ({ 0 }),                             // octaves
 };
 }
 
@@ -304,9 +309,9 @@ void randomizeRepeats (Project& pr, juce::Random& rng)
     });
 }
 
-void randomizePitch (Project& pr, juce::Random& rng, int scale, int range, bool bipolar)
+void randomizePitch (Project& pr, juce::Random& rng, int scale, int range, bool bipolar, int customMask)
 {
-    forUnlocked (pr, [&] (Cell& c) { c.pitch = pickPitch (scale, range, bipolar, rng.nextFloat()); });
+    forUnlocked (pr, [&] (Cell& c) { c.pitch = pickPitch (scale, range, bipolar, rng.nextFloat(), customMask); });
 }
 
 void randomizeBusFx (Project& pr, juce::Random& rng)
@@ -344,15 +349,21 @@ void clearSequence (Project& pr)
 //==============================================================================
 juce::String scaleName (int scale)
 {
-    static const char* names[kScales] { "Chromatic", "Octaves", "Fifths + Oct", "Minor Pent",
-                                        "Minor Pent + 2", "Major", "Minor", "Whole Tone" };
+    static const char* names[kScales] { "Chromatic", "Major", "Minor", "Dorian", "Phrygian", "Lydian", "Mixolydian",
+                                        "Harm. Minor", "Maj Penta", "Min Penta", "Blues", "Fifths", "Octaves", "Custom" };
     return names[juce::jlimit (0, kScales - 1, scale)];
 }
 
-int pickPitch (int scale, int range, bool bipolar, float r01)
+int scaleMask (int scale, int customMask)
+{
+    const int s = juce::jlimit (0, kScales - 1, scale);
+    return s == kCustomScale ? customMask & 0xfff : scaleMasks[s];
+}
+
+int pickPitch (int scale, int range, bool bipolar, float r01, int customMask)
 {
     range = juce::jlimit (0, 36, range);
-    const int mask = scaleMasks[juce::jlimit (0, kScales - 1, scale)];
+    const int mask = scaleMask (scale, customMask);
     int notes[80];
     int n = 0;
     for (int s = bipolar ? -range : 0; s <= range && n < 80; ++s)

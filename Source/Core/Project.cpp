@@ -424,7 +424,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
     const auto g = split (t.getProperty ("guide").toString());
     if (g.size() >= 3)
     {
-        p.guide.type = (GuideType) juce::jlimit (0, (int) GuideType::Rhythm, g[0].getIntValue());
+        p.guide.type = (GuideType) juce::jlimit (0, (int) GuideType::Metronome, g[0].getIntValue());
         p.guide.volumeDb = juce::jlimit (-60.f, 12.f, g[1].getFloatValue());
         p.guide.duck = juce::jlimit (0.f, 1.f, g[2].getFloatValue());
     }

@@ -22,7 +22,7 @@ void randomizeSlices (Project&, juce::Random&);              // keeps rhythm and
 void randomizeFades (Project&, juce::Random&, bool allowIn, bool allowOut);
 void randomizeGates (Project&, juce::Random&);
 void randomizeRepeats (Project&, juce::Random&);
-void randomizePitch (Project&, juce::Random&, int scale, int rangeSemis, bool bipolar);
+void randomizePitch (Project&, juce::Random&, int scale, int rangeSemis, bool bipolar, int customMask = 0xfff);
 void randomizeBusFx (Project&, juce::Random&);
 void clearFades (Project&);
 void clearGates (Project&);
@@ -33,10 +33,13 @@ void clearModifiers (Project&);                              // all of the above
 void clearSequence (Project&);                               // removes every cell, locked too
 
 // scales
-constexpr int kScales = 8;
+constexpr int kScales = 14;                                  // 13 fixed ones, then Custom
+constexpr int kFifths = 11, kOctaves = 12, kCustomScale = kScales - 1;
 juce::String scaleName (int scale);
+// One bit per semitone above the root; `customMask` is what the Custom scale holds.
+int scaleMask (int scale, int customMask = 0xfff);
 // Maps r01 (0..1) onto a scale note within +-rangeSemis (0..range when unipolar).
-int pickPitch (int scale, int rangeSemis, bool bipolar, float r01);
+int pickPitch (int scale, int rangeSemis, bool bipolar, float r01, int customMask = 0xfff);
 
 // slices
 bool refExists (const Project&, SliceRef);

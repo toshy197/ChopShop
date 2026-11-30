@@ -208,12 +208,23 @@ static void testCellOps()
     bool inScale = true;
     for (int i = 0; i <= 100; ++i)
     {
-        const int v = pat::pickPitch (1, 12, false, (float) i / 100.f);
+        const int v = pat::pickPitch (pat::kOctaves, 12, false, (float) i / 100.f);
         inScale = inScale && (v == 0 || v == 12);
-        const int f = pat::pickPitch (2, 12, true, (float) i / 100.f);
+        const int f = pat::pickPitch (pat::kFifths, 12, true, (float) i / 100.f);
         inScale = inScale && (f == -12 || f == -5 || f == 0 || f == 7 || f == 12);
     }
     CHECK (inScale, "scales: octaves and fifths");
+
+    bool custom = true;
+    for (int i = 0; i <= 100; ++i)
+    {
+        const int v = pat::pickPitch (pat::kCustomScale, 12, false, (float) i / 100.f, (1 << 2) | (1 << 3));
+        custom = custom && (v == 2 || v == 3);
+    }
+    CHECK (custom, "scales: custom notes");
+    CHECK (pat::scaleName (pat::kOctaves) == "Octaves" && pat::scaleName (pat::kFifths) == "Fifths"
+               && pat::scaleMask (1) == 0xab5 && pat::scaleMask (2) == 0x5ad,
+           "scales: list order, major and minor");
 }
 
 static void testMarkersAndUndo()

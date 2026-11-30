@@ -219,7 +219,24 @@ int main (int argc, char** argv)
         snapshot (*editor, "06a_macro_hover");
         root.macros.knobs[3].mouseExit (mouse (root.macros.knobs[3], { -5.f, 30.f }, { -5.f, 30.f }, {}));
         click (root.macros.options);
-        snapshot (*editor, "06_scales");
+        auto* scalePanel = root.overlay != nullptr ? dynamic_cast<ui::ScalePanel*> (root.overlay->content.get()) : nullptr;
+        CHECK (scalePanel != nullptr && proc.macros().scale == patterns::kOctaves, "scale panel opens on Octaves");
+        if (scalePanel != nullptr)
+        {
+            click (scalePanel->scales[1]);
+            CHECK (proc.macros().scale == 1, "choose a scale");
+            snapshot (*editor, "06_scales");
+            click (*scalePanel, scalePanel->keyBounds (1).getCentre().toFloat());
+            CHECK (proc.macros().scale == patterns::kCustomScale
+                       && patterns::scaleMask (patterns::kCustomScale, proc.macros().notes) == (patterns::scaleMask (1) | 2),
+                   "clicking a key adds that note");
+            click (*scalePanel, scalePanel->keyBounds (1).getCentre().toFloat());
+            CHECK (proc.macros().notes == patterns::scaleMask (1), "and removes it again");
+            click (scalePanel->upOnly);
+            CHECK (! proc.macros().bipolar, "up only");
+            click (scalePanel->upDown);
+            snapshot (*editor, "06b_scale_custom");
+        }
         root.closeOverlay();
         click (root.top.guide);
         auto* guide = dynamic_cast<ui::GuidePanel*> (root.overlay->content.get());
@@ -227,6 +244,15 @@ int main (int argc, char** argv)
         snapshot (*editor, "07_guide");
         root.closeOverlay();
         CHECK (view.guide.type == GuideType::Dubstep, "guide chosen");
+        click (root.top.guide);
+        guide = dynamic_cast<ui::GuidePanel*> (root.overlay->content.get());
+        if (guide != nullptr)
+        {
+            click (guide->types[8]);
+            CHECK (view.guide.type == GuideType::Metronome, "last guide in the menu");
+            click (guide->types[4]);
+        }
+        root.closeOverlay();
         drag (root.top.pitch, { 30.f, 20.f }, { 30.f, -5.f });
         CHECK (view.globalPitch == 3, "global pitch knob");
 

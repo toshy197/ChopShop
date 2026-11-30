@@ -55,9 +55,10 @@ struct GuidePanel : juce::Component
         for (int i = 0; i < cs::kGuideTypes; ++i)
         {
             auto& b = types[(size_t) i];
-            b.label = cs::guideName ((cs::GuideType) i);
-            b.isOn = [this, i] { return (int) ctx.view.guide.type == i; };
-            b.onClick = [this, i] { ctx.edit ([i] (cs::Project& p) { p.guide.type = (cs::GuideType) i; }, false); repaint(); };
+            const auto type = cs::guideAt (i);
+            b.label = cs::guideName (type);
+            b.isOn = [this, type] { return ctx.view.guide.type == type; };
+            b.onClick = [this, type] { ctx.edit ([type] (cs::Project& p) { p.guide.type = type; }, false); repaint(); };
             addAndMakeVisible (b);
         }
         volume.style = duck.style = Drag::Style::bar;

@@ -302,7 +302,7 @@ static void testMacros()
 
     m = {};
     m.rndPitch = 0.5f;
-    m.scale = 1;                                      // octaves
+    m.scale = patterns::kOctaves;
     m.bipolar = false;
     pr = makeProject();
     addCell (pr, 0, 16, 0);
@@ -390,7 +390,8 @@ static void testGuide()
     auto pr = makeProject();                          // no cells: only the guide sounds
     CHECK (silent (run (pr, {}, kBar).guide), "guide none is silent");
 
-    for (auto type : { GuideType::Kick, GuideType::House, GuideType::DnB, GuideType::Dubstep, GuideType::Rhythm })
+    for (auto type : { GuideType::Kick, GuideType::House, GuideType::DnB, GuideType::Dubstep, GuideType::DubstepComplex,
+                       GuideType::Riddim, GuideType::Trap })
     {
         pr.guide = { type, 0.f, 1.f };
         const auto o = run (pr, {}, kBar);
@@ -402,6 +403,14 @@ static void testGuide()
                 kicksDuck = kicksDuck && o.duck[(size_t) ((int) (step * kStep) + 200)] < 0.1f;
         CHECK (kicksDuck, "duck dips on every kick");
     }
+
+    pr.guide = { GuideType::Metronome, 0.f, 1.f };
+    const auto click = run (pr, {}, kBar);
+    bool everyBeat = true;
+    for (int i = 0; i < 4; ++i)
+        everyBeat = everyBeat && rmsOf (click.guide, beat (i), 400) > 0.05f && rmsOf (click.guide, beat (i) + 3000, 400) < 0.001f;
+    CHECK (everyBeat, "metronome clicks on each beat only");
+    CHECK (click.duck[200] == 1.f, "the metronome does not duck");
 
     pr.guide = { GuideType::Kick, 0.f, 1.f };
     auto o = run (pr, {}, kBar);

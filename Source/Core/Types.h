@@ -130,7 +130,8 @@ struct FxChain
     float level = 1.0f;
 };
 
-enum class GuideType { None = 0, Kick, House, DnB, Dubstep, Rhythm };
+// Values are saved in the project: append only. The menu order is guideAt() in Guide.h.
+enum class GuideType { None = 0, Kick, House, DnB, Dubstep, Riddim, DubstepComplex, Trap, Metronome };
 
 struct Guide
 {
@@ -165,6 +166,7 @@ struct Macros
     float rndPitch = 0.0f;        // 0..1 -> 0..2 octaves
     int scale = 0;
     bool bipolar = true;
+    int notes = 0xfff;            // the Custom scale: one bit per semitone
     float outGainDb = 0.0f;
 };
 

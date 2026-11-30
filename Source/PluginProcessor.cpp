@@ -49,7 +49,8 @@ AudioProcessorValueTreeState::ParameterLayout ChopShopProcessor::createLayout()
                 knob (ids::chance, "Chance", 1.f),
                 std::make_unique<AudioParameterFloat> (pid (ids::tight), "Tight", NormalisableRange<float> (-1.f, 1.f), 0.f, percent),
                 knob (ids::rndPitch, "Rnd Pitch", 0.f),
-                std::make_unique<AudioParameterChoice> (pid (ids::scale), "Pitch Scale", scales, 1),
+                std::make_unique<AudioParameterChoice> (pid (ids::scale), "Pitch Scale", scales, cs::patterns::kOctaves),
+                std::make_unique<AudioParameterInt> (pid (ids::notes), "Custom Scale Notes", 1, 0xfff, 0xfff),
                 std::make_unique<AudioParameterBool> (pid (ids::bipolar), "Pitch Up And Down", true),
                 std::make_unique<AudioParameterFloat> (pid (ids::gain), "Output", NormalisableRange<float> (-48.f, 12.f, 0.1f), 0.f,
                                                        AudioParameterFloatAttributes().withLabel ("dB")),
@@ -70,6 +71,7 @@ cs::Macros ChopShopProcessor::macros() const
     m.rndPitch = value (ids::rndPitch);
     m.scale = roundToInt (value (ids::scale));
     m.bipolar = value (ids::bipolar) >= 0.5f;
+    m.notes = roundToInt (value (ids::notes));
     m.outGainDb = value (ids::gain);
     return m;
 }

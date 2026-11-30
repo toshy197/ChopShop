@@ -193,7 +193,7 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double from,
             float semis = (float) c.pitch;
             if (m.rndPitch > 0.f)
                 semis += (float) patterns::pickPitch (m.scale, juce::roundToInt (m.rndPitch * 24.f), m.bipolar,
-                                                      hashUnit (lap, c.start, 0, saltPitch));
+                                                      hashUnit (lap, c.start, 0, saltPitch), m.notes);
 
             for (int r = 0; r < repeats; ++r)
             {
