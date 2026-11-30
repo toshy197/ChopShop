@@ -31,8 +31,27 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
     int active = -1, dropStep = -1, hoverStep = -1;
     juce::Point<float> downAt;
     float downValue = 0.f;
+    float shownHead = -1.f, shownGate = 1.f;   // playhead and Gate macro, as last drawn
 
-    explicit CellGrid (Context& c) : ctx (c) {}
+    explicit CellGrid (Context& c) : ctx (c) { shownGate = gateMacro(); }
+
+    float gateMacro() const { return ctx.proc.apvts.getRawParameterValue (ids::gate)->load(); }
+
+    // The playhead and the Gate macro change without an edit: repaint only what they touch.
+    void tick()
+    {
+        if (const float gate = gateMacro(); gate != shownGate) { shownGate = gate; repaint(); }
+        const float head = ctx.proc.engine.player.playheadStep();
+        if (head == shownHead) return;
+        repaintHead (shownHead);
+        repaintHead (head);
+        shownHead = head;
+    }
+    void repaintHead (float head)
+    {
+        if (head >= 0.f)
+            repaint ((int) std::floor (head * stepWidth()) - 2, 0, 6, getHeight());
+    }
 
     const cs::Pattern& pattern() const { return ctx.view.pattern; }
     float stepWidth() const            { return (float) getWidth() / (float) pattern().totalSteps(); }
@@ -93,8 +112,10 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         const auto& p = pattern();
         const float w = stepWidth(), h = (float) getHeight();
         box (g, getLocalBounds(), col::space);
+        const auto clip = g.getClipBounds().toFloat();
         const int beat = juce::jmax (1, p.division / juce::jmax (1, p.beatUnit));
-        for (int s = 1; s < p.totalSteps(); ++s)
+        const int lastStep = juce::jmin (p.totalSteps() - 1, (int) (clip.getRight() / w) + 1);
+        for (int s = juce::jmax (1, (int) (clip.getX() / w)); s <= lastStep; ++s)
         {
             g.setColour (col::line.withAlpha (s % p.stepsPerBar() == 0 ? 1.f : s % beat == 0 ? 0.6f : 0.22f));
             g.fillRect ((float) s * w, 0.f, 1.f, h);
@@ -104,6 +125,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         {
             const auto& c = p.cells[(size_t) i];
             const auto r = cellBounds (i).reduced (0.5f, 0.f);
+            if (! r.expanded (8.f, 0.f).intersects (clip)) continue;
             const bool selected = i == ctx.selectedCell;
             if (selected)
             {
@@ -127,7 +149,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                 }
 
                 // what the gate removes
-                const float gate = 1.f - ctx.proc.apvts.getRawParameterValue (ids::gate)->load() * (1.f - c.gate);
+                const float gate = 1.f - shownGate * (1.f - c.gate);
                 g.setColour (juce::Colours::black.withAlpha (0.55f));
                 for (int k = 0; k < c.repeats; ++k)
                     g.fillRect (r.getX() + (float) k * hit + hit * gate, 1.f, hit * (1.f - gate), h - 2.f);
@@ -196,11 +218,10 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
             g.drawRect (r, 2.f);
         }
 
-        const float head = ctx.proc.engine.player.playheadStep();
-        if (head >= 0.f)
+        if (shownHead >= 0.f)
         {
             g.setColour (juce::Colours::white);
-            g.fillRect (head * w, 0.f, 1.5f, h);
+            g.fillRect (shownHead * w, 0.f, 1.5f, h);
         }
     }
 
@@ -772,160 +793,6 @@ struct SequenceView : juce::Component
 
         grid.setBounds (8, 46, getWidth() - 16, getHeight() - 46 - 40);
         bar.setSize (10 * 65 + 5, 30);
-    }
-};
-
-//==============================================================================
-// The five macro knobs and their pitch scale options.
-struct ScalePanel : juce::Component
-{
-    static constexpr int kButtons = pat::kScales - 1;      // Custom is made with the keys, not a button
-
-    Context& ctx;
-    std::array<Btn, kButtons> scales;
-    Btn upDown, upOnly { "+", {} }, close { "X", {} };
-    std::function<void()> done;
-
-    explicit ScalePanel (Context& c) : ctx (c)
-    {
-        for (int i = 0; i < kButtons; ++i)
-        {
-            auto& b = scales[(size_t) i];
-            b.label = pat::scaleName (i);
-            b.textSize = 11.5f;
-            b.isOn = [this, i] { return ctx.proc.macros().scale == i; };
-            b.onClick = [this, i] { choose (i); };
-            addAndMakeVisible (b);
-        }
-        upDown.label = juce::String::fromUTF8 ("\xc2\xb1");
-        upDown.textSize = upOnly.textSize = 17.f;
-        upDown.setTooltip ("Pitch up and down");
-        upOnly.setTooltip ("Pitch up only");
-        upDown.isOn = [this] { return ctx.proc.macros().bipolar; };
-        upOnly.isOn = [this] { return ! ctx.proc.macros().bipolar; };
-        upDown.onClick = [this] { ctx.setParam (ids::bipolar, 1.f); repaint(); };
-        upOnly.onClick = [this] { ctx.setParam (ids::bipolar, 0.f); repaint(); };
-        close.onClick = [this] { if (done) done(); };
-        for (auto* comp : std::initializer_list<juce::Component*> { &upDown, &upOnly, &close })
-            addAndMakeVisible (comp);
-    }
-
-    void choose (int scale)
-    {
-        auto* p = ctx.proc.apvts.getParameter (ids::scale);
-        p->setValueNotifyingHost (p->convertTo0to1 ((float) scale));
-        repaint();
-        for (auto* child : getChildren()) child->repaint();
-    }
-
-    // The name of the root: the key everything is playing in, C when unknown.
-    int rootNote() const
-    {
-        const int key = cs::masterKey (ctx.view);
-        if (key < 0) return 0;
-        const int root = key + (cs::masterKeyIsMajor (ctx.view) ? 3 : 0) + ctx.view.globalPitch;
-        return ((root % 12) + 12) % 12;
-    }
-
-    // Key `step` semitones above the root.
-    juce::Rectangle<int> keyBounds (int step) const
-    {
-        const int w = (getWidth() - 24) / 12;
-        const bool black = isBlack ((rootNote() + step) % 12);
-        return { 12 + step * w, getHeight() - 62, w - 3, black ? 36 : 52 };
-    }
-
-    static bool isBlack (int note) { return note == 1 || note == 3 || note == 6 || note == 8 || note == 10; }
-
-    // Adds or removes a note, which turns the scale into Custom. The last note stays.
-    void toggleNote (int step)
-    {
-        const auto m = ctx.proc.macros();
-        const int mask = pat::scaleMask (m.scale, m.notes) ^ (1 << step);
-        if (mask == 0) return;
-        auto* notes = ctx.proc.apvts.getParameter (ids::notes);
-        notes->setValueNotifyingHost (notes->convertTo0to1 ((float) mask));
-        choose (pat::kCustomScale);
-    }
-
-    void mouseDown (const juce::MouseEvent& e) override
-    {
-        for (int step = 0; step < 12; ++step)
-            if (keyBounds (step).contains (e.getPosition()))
-                return toggleNote (step);
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        box (g, getLocalBounds(), col::panel);
-        const auto m = ctx.proc.macros();
-        drawText (g, m.scale == pat::kCustomScale ? "Rnd Pitch - Custom scale" : "Rnd Pitch - Scale",
-                  { 12, 8, 180, 28 }, col::text, 13.5f, juce::Justification::centredLeft, true);
-
-        const int mask = pat::scaleMask (m.scale, m.notes);
-        static const char* names[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        for (int step = 0; step < 12; ++step)
-        {
-            const int note = (rootNote() + step) % 12;
-            const auto r = keyBounds (step);
-            const bool in = (mask >> step) & 1;
-            const auto lit = isBlack (note) ? col::accent.darker (0.35f) : col::accent;
-            box (g, r, in ? lit : col::raised, col::line);
-            drawText (g, names[note], r.withTop (r.getBottom() - 18), in ? col::space : col::dim, 11.f);
-        }
-    }
-
-    void resized() override
-    {
-        close.setBounds (getWidth() - 36, 8, 28, 28);
-        upOnly.setBounds (getWidth() - 74, 8, 28, 28);
-        upDown.setBounds (getWidth() - 102, 8, 28, 28);
-        const int w = (getWidth() - 24) / 4;
-        for (int i = 0; i < kButtons; ++i)
-            scales[(size_t) i].setBounds (12 + (i % 4) * w, 46 + (i / 4) * 32, w - 4, 28);
-    }
-};
-
-struct Macros : juce::Component
-{
-    Context& ctx;
-    std::array<Drag, 5> knobs;
-    Btn options { "...", {} };
-    std::function<void()> openOptions;
-
-    explicit Macros (Context& c) : ctx (c)
-    {
-        const char* id[] { ids::gate, ids::nudge, ids::chance, ids::tight, ids::rndPitch };
-        const char* name[] { "Gate", "Nudge", "Chance", "Tight", "Rnd Pitch" };
-        const char* help[] {
-            "Gate: how much each step's gate setting counts.\nAt 0% every slice plays at full length.",
-            "Nudge: chance that a step plays a different slice.\nUp to 75% it takes a neighbouring slice, above that any slice.",
-            "Chance: how likely each step is to play.\nTurn it down to drop hits at random.",
-            "Tight: left of centre ends slices early with a fade out,\nright of centre fades them in. Centre is off.",
-            "Rnd Pitch: moves each step's pitch by a random amount.\nPick the scale with the ... button." };
-        for (size_t i = 0; i < 5; ++i)
-        {
-            knobs[i].style = Drag::Style::knob;
-            ctx.attach (knobs[i], id[i]);
-            knobs[i].name = name[i];
-            knobs[i].hoverValue = true;
-            knobs[i].setTooltip (help[i]);
-            addAndMakeVisible (knobs[i]);
-        }
-        knobs[3].centred = true;
-        knobs[4].show = [this] (float v)
-        {
-            const bool both = ctx.proc.macros().bipolar;
-            return juce::String::fromUTF8 (both ? "\xc2\xb1" : "+") + juce::String (juce::roundToInt (v * 24.f)) + " st";
-        };
-        options.onClick = [this] { if (openOptions) openOptions(); };
-        addAndMakeVisible (options);
-    }
-    void resized() override
-    {
-        options.setBounds (getWidth() - 34, 0, 30, 18);
-        auto r = getLocalBounds().withTrimmedTop (20);
-        for (auto& k : knobs) k.setBounds (r.removeFromLeft (getWidth() / 5));
     }
 };
 }

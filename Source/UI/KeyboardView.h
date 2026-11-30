@@ -11,6 +11,7 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
     Context& ctx;
     Btn shuffle { "Randomize keys", {} }, reset { "Reset keys", {} };
     int pressed = -1, dropKey = -1;
+    uint64_t held = 0;                // one bit per key, as last drawn
 
     explicit KeyboardView (Context& c) : ctx (c)
     {
@@ -26,6 +27,15 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         static const int w[12] { 0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6 };
         return (key / 12) * 7 + w[key % 12];
     }
+    void tick()
+    {
+        uint64_t now = 0;
+        for (int k = 0; k < cs::kKeys; ++k)
+            if (ctx.proc.keyboard.isNoteOnForChannels (0xffff, cs::kRootNote + k))
+                now |= uint64_t (1) << k;
+        if (now != held) { held = now; repaint(); }
+    }
+
     juce::Rectangle<float> keys() const { return getLocalBounds().toFloat().reduced (10.f).withTrimmedTop (34.f); }
 
     juce::Rectangle<float> keyBounds (int key) const
@@ -57,7 +67,7 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
                 const auto r = keyBounds (k);
                 const auto ref = ctx.view.keyMap[(size_t) k];
                 const bool used = cs::patterns::refExists (ctx.view, ref);
-                const bool down = ctx.proc.keyboard.isNoteOnForChannels (0xffff, cs::kRootNote + k);
+                const bool down = (held >> k) & 1;
                 g.setColour (black ? juce::Colour (0xff0d0c18) : juce::Colour (0xffd9d8ee));
                 g.fillRect (r);
                 if (used)
@@ -96,13 +106,13 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         }
         pressed = k;
         ctx.proc.keyboard.noteOn (1, cs::kRootNote + k, 1.0f);
-        repaint();
+        tick();
     }
     void mouseUp (const juce::MouseEvent&) override
     {
         if (pressed >= 0) ctx.proc.keyboard.noteOff (1, cs::kRootNote + pressed, 0.0f);
         pressed = -1;
-        repaint();
+        tick();
     }
 
     bool isInterestedInDragSource (const SourceDetails& d) override { return draggedSlice (d.description).valid(); }

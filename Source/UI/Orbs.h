@@ -16,6 +16,7 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
     Btn choose { "Choose a loop", {} }, add { "+ Add a sample", {} };
     std::array<Btn, kTools> tools;
     cs::SliceRef hoverRef;
+    cs::SliceRef lit;                 // the sounding slice, as last drawn
     int hoverSlot = -1;
     std::function<void()> openLibrary;
     std::function<void (int)> selectLoop, replaceLoop;
@@ -117,6 +118,24 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
         setHover (ref, slot);
     }
 
+    // The sounding slice comes from the audio thread; only its dot is drawn again.
+    void tick()
+    {
+        auto& player = ctx.proc.engine.player;
+        const cs::SliceRef now = player.activeVoices() > 0 ? cs::SliceRef { player.playingLoop(), player.playingSlice() }
+                                                           : cs::SliceRef {};
+        if (now == lit) return;
+        repaintDot (lit);
+        repaintDot (now);
+        lit = now;
+    }
+
+    void repaintDot (cs::SliceRef ref)
+    {
+        if (cs::patterns::refExists (ctx.view, ref))
+            repaint (juce::Rectangle<float> (28.f, 28.f).withCentre (dotPosition (ref)).getSmallestIntegerContainer());
+    }
+
     void refresh()
     {
         const int n = ctx.view.loadedCount();
@@ -149,21 +168,21 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             return;
         }
 
-        const cs::SliceRef playing { ctx.proc.engine.player.playingLoop(), ctx.proc.engine.player.playingSlice() };
+        const auto clip = g.getClipBounds().toFloat();
         for (int slot : used)
         {
             const auto b = orbBounds (slot);
+            if (! b.expanded (4.f, 24.f).intersects (clip)) continue;
             const auto& loop = ctx.view.loops[(size_t) slot];
             g.setGradientFill ({ juce::Colour (0xff2a1a55).withAlpha (0.75f), b.getCentre(),
                                  juce::Colour (0xff12082a).withAlpha (0.75f), b.getBottomRight(), true });
             g.fillEllipse (b);
-            const bool lit = ctx.selectedLoop == slot || hoverSlot == slot;
-            g.setColour (lit ? col::accent : col::line);
+            const bool marked = ctx.selectedLoop == slot || hoverSlot == slot;
+            g.setColour (marked ? col::accent : col::line);
             g.drawEllipse (b, ctx.selectedLoop == slot ? 2.f : 1.f);
 
-            const int n = (int) loop.starts.size();
             g.setColour (col::dim.withAlpha (loop.mute ? 0.3f : 0.8f));
-            for (int i = 0; i < n; ++i)
+            for (int i = 0; i < (int) loop.starts.size(); ++i)
             {
                 const auto p = dotPosition ({ slot, i });
                 g.drawEllipse (juce::Rectangle<float> (7, 7).withCentre (p), 1.f);
@@ -193,7 +212,7 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             const auto ref = cs::patterns::refOf (ctx.view, cell);
             if (! cs::patterns::refExists (ctx.view, ref)) continue;
             const auto p = dotPosition (ref);
-            const bool now = ref == playing && ctx.proc.engine.player.activeVoices() > 0;
+            const bool now = ref == lit;
             g.setColour (colourOf (ref).withAlpha (0.35f));
             g.fillEllipse (juce::Rectangle<float> (now ? 24.f : 14.f, now ? 24.f : 14.f).withCentre (p));
             g.setColour (juce::Colours::white);

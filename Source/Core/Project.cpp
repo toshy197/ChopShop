@@ -118,7 +118,9 @@ SharedProject::SharedProject() : project (makeDefaultProject()) {}
 
 Project SharedProject::snapshot() const
 {
-    const juce::ScopedLock sl (lock);
+    // `project` only changes inside commit(), which needs `writer`, so holding `writer` is enough
+    // for a consistent copy. Copying under `lock` would make the audio thread drop a block.
+    const juce::ScopedLock wl (writer);
     return project;
 }
 

@@ -315,6 +315,41 @@ int main (int argc, char** argv)
         root.tick();
         root.ctx.sync();
         snapshot (*editor, "08_sequence_three_loops");
+        {
+            // drawing cost on the software renderer (a snapshot adds a large fixed cost of its own)
+            juce::Image sw (juce::Image::ARGB, ui::kWidth, ui::kHeight, true, juce::SoftwareImageType());
+            auto timeIt = [&] (juce::Component& c, juce::Rectangle<int> clip, int runs)
+            {
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int i = 0; i < runs; ++i)
+                {
+                    juce::Graphics gg (sw);
+                    gg.reduceClipRegion (clip);
+                    c.paintEntireComponent (gg, false);
+                }
+                return (juce::Time::getMillisecondCounterHiRes() - t0) / runs;
+            };
+            auto& g = root.sequence.grid;
+            std::printf ("paint ms: whole %.2f, circles %.2f, sequence %.2f, playhead strip %.3f\n",
+                         timeIt (root, root.getLocalBounds(), 20), timeIt (root.orbs, root.orbs.getLocalBounds(), 20),
+                         timeIt (g, g.getLocalBounds(), 50), timeIt (g, { g.getWidth() / 2, 0, 6, g.getHeight() }, 200));
+
+            // before 0.4 this was redrawn 30 times a second even when nothing moved
+            juce::RectangleList<int> everyFrame;
+            everyFrame.add (root.orbs.getBounds());
+            everyFrame.add (root.top.getBounds());
+            everyFrame.add (root.getLocalArea (&g, g.getLocalBounds()));
+            everyFrame.add (root.macros.getBounds());
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < 20; ++i)
+            {
+                juce::Graphics gg (sw);
+                gg.reduceClipRegion (everyFrame);
+                root.paintEntireComponent (gg, false);
+            }
+            std::printf ("paint ms: circles + top bar + grid + macros %.2f\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0);
+
+        }
 
         // pointing at slices and circles
         auto& orbs = root.orbs;

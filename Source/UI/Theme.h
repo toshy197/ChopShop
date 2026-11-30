@@ -50,16 +50,22 @@ inline void box (juce::Graphics& g, juce::Rectangle<int> r, juce::Colour fill, j
     g.drawRect (r, 1);
 }
 
-// Min / max outline of part of a sample inside `r`.
+// Min / max outline of part of a sample inside `r`. Only the columns inside the clip are
+// worked out, so redrawing a thin strip (the playhead) stays cheap.
 inline void drawWave (juce::Graphics& g, const cs::Sample& s, int from, int to, juce::Rectangle<float> r, float gain = 1.f)
 {
     from = juce::jlimit (0, s.length(), from);
     to = juce::jlimit (from, s.length(), to);
     const int columns = juce::jmax (1, (int) r.getWidth());
     if (to - from < 2 || r.getWidth() < 1.f) return;
+    const auto clip = g.getClipBounds().toFloat();
+    const int first = juce::jlimit (0, columns, (int) std::floor (clip.getX() - r.getX()));
+    const int last = juce::jlimit (first, columns, (int) std::ceil (clip.getRight() - r.getX()));
+    if (first >= last) return;
+
     const float* d = s.audio.getReadPointer (0);
     const float mid = r.getCentreY(), half = r.getHeight() * 0.5f;
-    for (int x = 0; x < columns; ++x)
+    for (int x = first; x < last; ++x)
     {
         const int a = from + (int) ((juce::int64) (to - from) * x / columns);
         const int b = juce::jmax (a + 1, from + (int) ((juce::int64) (to - from) * (x + 1) / columns));

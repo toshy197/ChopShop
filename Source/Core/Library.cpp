@@ -182,6 +182,17 @@ juce::StringArray Library::categories() const
     return c;
 }
 
+juce::Array<int> Library::countsOf (const juce::StringArray& wanted) const
+{
+    juce::Array<int> counts;
+    counts.insertMultiple (0, 0, wanted.size());
+    const juce::ScopedLock sl (lock);
+    for (auto& e : items)
+        if (const int i = wanted.indexOf (e.category); i >= 0)
+            counts.set (i, counts[i] + 1);
+    return counts;
+}
+
 int Library::size() const
 {
     const juce::ScopedLock sl (lock);

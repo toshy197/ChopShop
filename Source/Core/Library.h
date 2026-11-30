@@ -33,6 +33,7 @@ public:
 
     std::vector<LibraryEntry> entries (const juce::String& category = {}, const juce::String& search = {}) const;
     juce::StringArray categories() const;
+    juce::Array<int> countsOf (const juce::StringArray& categories) const;
     int size() const;
     // A random entry that is none of `avoid`; an invalid File if the library is too small.
     juce::File randomFile (juce::Random&, const juce::Array<juce::File>& avoid) const;

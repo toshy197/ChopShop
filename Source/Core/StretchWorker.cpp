@@ -81,8 +81,13 @@ void StretchWorker::run()
         const double bpm = tempo.load();
         stable = std::abs (bpm - last) < 0.01 ? stable + 1 : 0;
         last = bpm;
-        if (stable >= 3)
-            update (bpm);
+        const int version = shared.version.load();
+        if (stable >= 3 && (version != checkedVersion || bpm != checkedBpm))
+        {
+            update (bpm);           // its own installs bump the version: one more pass confirms
+            checkedVersion = version;
+            checkedBpm = bpm;
+        }
         shared.collectGarbage();
         wait (60);
     }

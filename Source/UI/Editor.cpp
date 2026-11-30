@@ -5,7 +5,7 @@ namespace ui
 {
 Root::Root (ChopShopProcessor& p) : ctx (p)
 {
-    for (auto* comp : std::initializer_list<juce::Component*> { &orbs, &top, &sequence, &keyboard, &effects, &strip,
+    for (auto* comp : std::initializer_list<juce::Component*> { &backdrop, &orbs, &top, &sequence, &keyboard, &effects, &strip,
                                                                 &macros, &loopPanel, &undo, &redo, &clear })
         addAndMakeVisible (comp);
 
@@ -39,10 +39,6 @@ Root::Root (ChopShopProcessor& p) : ctx (p)
     sequence.openPresets = [this] { openPresets(); };
     sequence.openRndClear = [this] { openRndClear(); };
     macros.openOptions = [this] { openScales(); };
-
-    juce::Random rng (5);
-    for (int i = 0; i < 220; ++i)
-        stars.push_back ({ rng.nextFloat() * kWidth, rng.nextFloat() * kBarTop });
 
     setSize (kWidth, kHeight);
     ctx.changed = [this] { refresh(); };
@@ -167,14 +163,15 @@ void Root::tick()
         if (auto* lib = dynamic_cast<LibraryPanel*> (overlay->content.get()))
             lib->poll();
 
-    top.refresh();
-    orbs.repaint();
-    if (sequence.isVisible()) sequence.grid.repaint();
-    if (keyboard.isVisible()) keyboard.repaint();
-    if (macros.isVisible()) macros.repaint();
+    // only what the audio thread or the host changed since the last frame
+    top.tick();
+    orbs.tick();
+    if (sequence.isVisible()) sequence.grid.tick();
+    if (keyboard.isVisible()) keyboard.tick();
+    if (macros.isVisible()) macros.tick();
 }
 
-void Root::paint (juce::Graphics& g)
+void Backdrop::paint (juce::Graphics& g)
 {
     g.fillAll (col::space);
     g.setGradientFill ({ juce::Colour (0xff1a0b3a), { kWidth * 0.5f, 270.f }, col::space, { 80.f, 270.f }, true });
@@ -190,6 +187,7 @@ void Root::paint (juce::Graphics& g)
 
 void Root::resized()
 {
+    backdrop.setBounds (getLocalBounds());
     top.setBounds (0, 0, kWidth, 116);
     top.setInterceptsMouseClicks (false, true);   // the circles behind its empty parts stay clickable
     loopPanel.setBounds (838, 122, 434, kPanelTop - 126);

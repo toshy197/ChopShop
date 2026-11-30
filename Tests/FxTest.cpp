@@ -269,12 +269,60 @@ static void testEngine()
     guided.guide = { GuideType::House, 0.f, 1.f };
     CHECK (difference (renderMix (guided, {}, kTestSr, 120.0, 1, 0.0), renderMix (pr, {}, kTestSr, 120.0, 1, 0.0)) == 0.f,
            "render: no guide, no duck");
+
+    // effects asleep through 5 s of silence wake up as if fresh
+    engine->reset();
+    Buffer block (2, 512);
+    const juce::MidiBuffer none;
+    for (int pos = 0; pos < (int) (5 * kTestSr); pos += 512)
+        engine->process (pr, {}, Transport {}, none, block.getWritePointer (0), block.getWritePointer (1), 512);
+    const auto woken = runEngine (*engine, pr, {}, bar, 512);
+    CHECK (difference (woken, fresh (pr, {}, bar, 512)) < 1.0e-6f, "engine: sleeping effects wake up clean");
+}
+
+// CPU of the engine with nothing to do: stopped, and playing with nothing sent to the buses.
+static void testIdleCost()
+{
+    auto engine = std::make_unique<Engine>();
+    engine->prepare (kTestSr);
+    const juce::MidiBuffer midi;
+    Buffer b (2, 512);
+    constexpr double seconds = 20.0;
+    const int total = (int) (seconds * kTestSr);
+
+    auto measure = [&] (const Project& pr, bool playing)
+    {
+        engine->reset();
+        float peak = 0.f;
+        const auto started = juce::Time::getMillisecondCounterHiRes();
+        for (int pos = 0; pos < total; pos += 512)
+        {
+            Transport t;
+            t.playing = playing;
+            t.bpm = 120.0;
+            t.ppq = pos * 2.0 / kTestSr;
+            engine->process (pr, {}, t, midi, b.getWritePointer (0), b.getWritePointer (1), 512);
+            peak = juce::jmax (peak, b.getMagnitude (0, 512));
+        }
+        return std::make_pair ((juce::Time::getMillisecondCounterHiRes() - started) / (seconds * 10.0), peak);
+    };
+
+    const auto stopped = measure (makeDefaultProject(), false);
+    std::printf ("idle load, stopped: %.3f %% of one core\n", stopped.first);
+    CHECK (stopped.second == 0.f, "idle: a stopped engine is silent");
+
+    auto noSends = engineProject();
+    for (auto& c : noSends.pattern.cells) c.bus1 = c.bus2 = false;
+    const auto playing = measure (noSends, true);
+    std::printf ("load, playing without sends: %.3f %% of one core\n", playing.first);
+    CHECK (playing.second > 0.1f, "idle: playing without sends still plays");
 }
 
 int main()
 {
     testEveryMode();
     testEngine();
+    testIdleCost();
     CHECK (allocations == 0, "no C++ allocations while processing");
     return testResult();
 }

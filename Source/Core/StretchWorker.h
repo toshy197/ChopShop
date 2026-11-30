@@ -38,5 +38,7 @@ private:
     std::atomic<double> tempo { 120.0 };
     juce::CriticalSection busy;
     std::array<Job, kMaxLoops> done;
+    int checkedVersion = -1;      // project version and tempo the last update saw
+    double checkedBpm = 0.0;
 };
 }

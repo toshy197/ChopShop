@@ -1,4 +1,5 @@
 #include "Fx.h"
+#include "Hash.h"
 #include <algorithm>
 #include <cmath>
 
@@ -17,13 +18,12 @@ float lin (float v, float lo, float hi) noexcept { return lo + (hi - lo) * v; }
 float expo (float v, float lo, float hi) noexcept { return lo * std::pow (hi / lo, v); }
 float dbGain (float db) noexcept { return std::pow (10.f, db / 20.f); }
 
-float hashUnit (int64_t index, uint64_t salt) noexcept
+bool isSilent (const float* l, const float* r, int n) noexcept
 {
-    uint64_t x = (uint64_t) index * 0x9E3779B97F4A7C15ull + salt * 0xD6E8FEB86659FD93ull;
-    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
-    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-    x ^= x >> 31;
-    return (float) (x >> 40) * (1.0f / 16777216.0f);
+    constexpr float kSilence = 1.0e-6f;   // -120 dB
+    for (int i = 0; i < n; ++i)
+        if (std::abs (l[i]) > kSilence || std::abs (r[i]) > kSilence) return false;
+    return true;
 }
 
 // one-pole coefficient for a time constant in seconds
@@ -876,6 +876,8 @@ void FxRack::prepare (double sr)
     for (auto& chain : slots)
         for (auto& s : chain)
             s.prepare (sr, irs);
+    sleepAfter = (int64_t) (kBufferSeconds * sr);
+    quiet.fill (sleepAfter);
 }
 
 void FxRack::reset()
@@ -883,17 +885,29 @@ void FxRack::reset()
     for (auto& chain : slots)
         for (auto& s : chain)
             s.reset();
+    quiet.fill (sleepAfter);
 }
 
 bool FxRack::process (int chain, const FxChain& cfg, float* l, float* r, int n, const FxContext& ctx)
 {
     bool any = false;
-    for (int i = 0; i < kFxSlots; ++i)
-    {
-        const auto& s = cfg.slots[(size_t) i];
+    for (auto& s : cfg.slots)
         any = any || (s.type != FxType::None && s.on);
-        slots[(size_t) chain][(size_t) i].process (s, l, r, n, ctx);
-    }
+
+    // Asleep: input and output have been silent for longer than any effect remembers (the
+    // delay line), so processing silence would give silence. Idle effects then cost nothing.
+    auto& silentFor = quiet[(size_t) chain];
+    const bool silentIn = isSilent (l, r, n);
+    if (any && silentIn && silentFor >= sleepAfter)
+        return true;
+
+    for (int i = 0; i < kFxSlots; ++i)
+        slots[(size_t) chain][(size_t) i].process (cfg.slots[(size_t) i], l, r, n, ctx);
+
+    if (! any)
+        silentFor = sleepAfter;   // nothing holds a tail; a slot switched on later starts clean
+    else
+        silentFor = silentIn && isSilent (l, r, n) ? silentFor + n : 0;
     return any;
 }
 }

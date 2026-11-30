@@ -12,7 +12,8 @@ namespace cs
 //
 // `lock` guards `project` against the audio thread, which only ever try-locks it and reads.
 // Writers (message thread and stretch worker) serialise on a second mutex, prepare a copy and
-// swap it in, so `lock` is held for a swap only.
+// swap it in, so `lock` is held for a swap only. snapshot() copies under that second mutex and
+// never touches `lock`.
 class SharedProject
 {
 public:

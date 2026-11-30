@@ -20,6 +20,7 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
     juce::Array<int> counts;
     int target;                       // loop slot to fill, -1 = first free
     int seen = -1;
+    juce::uint32 lastReload = 0;
     bool stretchPreviews = true;
     std::function<void()> done;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -49,16 +50,21 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
     {
         auto& lib = ctx.proc.library;
         seen = lib.version.load();
+        lastReload = juce::Time::getMillisecondCounter();
         categories = lib.categories();
-        counts.clear();
-        for (auto& c : categories) counts.add ((int) lib.entries (c).size());
+        counts = lib.countsOf (categories);
         if (category.isNotEmpty() && ! categories.contains (category)) category.clear();
         rows = lib.entries (category, search.getText());
         list.updateContent();
         repaint();
         list.repaint();
     }
-    void poll() { if (seen != ctx.proc.library.version.load()) reload(); }
+    // While a big folder is analysed the version moves on every file: catch up a few times a second.
+    void poll()
+    {
+        if (seen != ctx.proc.library.version.load() && juce::Time::getMillisecondCounter() - lastReload >= 250)
+            reload();
+    }
 
     void finish()
     {

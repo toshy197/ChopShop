@@ -1,4 +1,5 @@
 #include "Player.h"
+#include "Hash.h"
 #include "Patterns.h"
 #include <algorithm>
 #include <cmath>
@@ -11,18 +12,6 @@ constexpr int kNoPreview = 0, kStopPreview = -1;
 
 enum Salt : uint64_t { saltChance = 1, saltNudge, saltSlice, saltPitch };
 
-// Uniform 0..1 from the identity of a hit (splitmix64).
-float hashUnit (int64_t lap, int step, int repeat, uint64_t salt) noexcept
-{
-    uint64_t x = (uint64_t) lap * 0x9E3779B97F4A7C15ull
-                 + (uint64_t) step * 0xC2B2AE3D27D4EB4Full
-                 + (uint64_t) repeat * 0x165667B19E3779F9ull
-                 + salt * 0xD6E8FEB86659FD93ull;
-    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
-    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-    x ^= x >> 31;
-    return (float) (x >> 40) * (1.0f / 16777216.0f);
-}
 
 float hermite (const float* d, int n, double pos) noexcept
 {
@@ -137,6 +126,7 @@ void Player::reset()
     playhead = -1.f;
     lastLoop = -1;
     lastSlice = -1;
+    voicesActive = 0;
 }
 
 void Player::preview (SliceRef ref) noexcept
@@ -147,12 +137,6 @@ void Player::preview (SliceRef ref) noexcept
 
 void Player::stopPreview() noexcept { previewRequest = kStopPreview; }
 
-int Player::activeVoices() const noexcept
-{
-    int n = 0;
-    for (auto& v : voices) n += v.active ? 1 : 0;
-    return n;
-}
 
 void Player::push (Event e)
 {
@@ -525,57 +509,9 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
     }
     render (pr, out, cursor, n);
     renderGuide (pr, out, cursor, n);
-}
 
-//==============================================================================
-Stems renderPattern (const Project& project, const Macros& macros, double sr, double bpm, int laps,
-                     double tailSeconds)
-{
-    constexpr int block = 512;
-    Project pr = project;
-    pr.guide.type = GuideType::None;
-
-    laps = juce::jlimit (1, 64, laps);
-    bpm = juce::jlimit (20.0, 400.0, bpm);
-    const double lapPpq = pr.pattern.totalSteps() * pr.pattern.ppqPerStep();
-    const int body = juce::roundToInt (laps * lapPpq * 60.0 / bpm * sr);
-    const int total = body + juce::roundToInt (juce::jmax (0.0, tailSeconds) * sr);
-
-    Stems s;
-    for (auto* b : { &s.dry, &s.send1, &s.send2 })
-    {
-        b->setSize (2, total);
-        b->clear();
-    }
-
-    Player player;
-    player.prepare (sr);
-    juce::AudioBuffer<float> guide (2, block);
-    std::vector<float> duck (block);
-    const juce::MidiBuffer noMidi;
-
-    for (int pos = 0; pos < total;)
-    {
-        // stop exactly at the end of the body so the next lap never starts
-        const int limit = pos < body ? body : total;
-        const int n = juce::jmin (block, limit - pos);
-        PlayerOutput o;
-        for (int c = 0; c < 2; ++c)
-        {
-            o.dry[c] = s.dry.getWritePointer (c, pos);
-            o.send1[c] = s.send1.getWritePointer (c, pos);
-            o.send2[c] = s.send2.getWritePointer (c, pos);
-            o.guide[c] = guide.getWritePointer (c);
-        }
-        o.duck = duck.data();
-
-        Transport t;
-        t.playing = pos < body;
-        t.bpm = bpm;
-        t.ppq = pos * bpm / 60.0 / sr;
-        player.process (pr, macros, t, noMidi, o, n);
-        pos += n;
-    }
-    return s;
+    int active = 0;
+    for (auto& v : voices) active += v.active ? 1 : 0;
+    voicesActive = active;
 }
 }

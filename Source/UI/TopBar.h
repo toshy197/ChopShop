@@ -96,6 +96,9 @@ struct TopBar : juce::Component
         slices { "Slices", {} }, guide;
     Drag pitch, out;
     std::function<void()> openLibrary, openGuide;
+    int shownBpm = -1;
+    bool shownOn = false, shownStop = false;
+    float shownGain = -1.f;
 
     explicit TopBar (Context& c) : ctx (c), drag (c)
     {
@@ -126,6 +129,7 @@ struct TopBar : juce::Component
         for (auto* comp : std::initializer_list<juce::Component*> { &drag, &library, &play, &randomize, &samples, &slices, &guide, &pitch, &out })
             addAndMakeVisible (comp);
         play.textSize = 15.f;
+        tick();
         refresh();
     }
 
@@ -141,11 +145,29 @@ struct TopBar : juce::Component
         play.repaint();
     }
 
+    // Tempo, transport and output gain come from the host: repaint what moved.
+    void tick()
+    {
+        const int bpm = juce::roundToInt (ctx.proc.currentBpm());
+        if (bpm != shownBpm) { shownBpm = bpm; repaint (bpmArea()); }
+        const bool on = play.isOn(), stop = ctx.param (ids::play) > 0.5f;
+        if (on != shownOn || stop != shownStop)
+        {
+            shownOn = on;
+            shownStop = stop;
+            play.label = stop ? "Stop" : "Play";
+            play.repaint();
+        }
+        if (const float gain = ctx.param (ids::gain); gain != shownGain) { shownGain = gain; out.repaint(); }
+    }
+
+    juce::Rectangle<int> bpmArea() const { return { getWidth() / 2 - 60, 74, 120, 16 }; }
+
     void paint (juce::Graphics& g) override
     {
         const int mid = getWidth() / 2;
         box (g, { mid - 232, 0, 464, 46 }, col::panel);
-        drawText (g, juce::String (juce::roundToInt (ctx.proc.currentBpm())) + " BPM", { mid - 60, 74, 120, 16 }, col::dim, 11.f);
+        drawText (g, juce::String (shownBpm) + " BPM", bpmArea(), col::dim, 11.f);
     }
 
     void resized() override

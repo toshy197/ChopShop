@@ -1,5 +1,6 @@
 // Audio engine tests: sequencing, macros, MIDI, buses, guide and duck. Headless.
 #include "TestUtil.h"
+#include "Core/Engine.h"
 #include "Core/Patterns.h"
 #include "Core/Player.h"
 #include <atomic>
@@ -429,12 +430,12 @@ static void testRenderAndSafety()
 {
     auto pr = quarters();
     pr.guide = { GuideType::House, 0.f, 1.f };
-    const auto s = renderPattern (pr, {}, kTestSr, 120.0, 2, 0.5);
-    CHECK (s.dry.getNumSamples() == 2 * kBar + (int) (0.5 * kTestSr), "render: length");
-    CHECK (identical (s.dry, [&] { auto o = run (pr, {}, 2 * kBar);
-                                   o.dry.setSize (2, s.dry.getNumSamples(), true, true);
-                                   return o.dry; }()), "render: matches playback");
-    CHECK (s.dry.getMagnitude (2 * kBar + 200, 20000) == 0.f, "render: no third lap in the tail");
+    const auto s = renderMix (pr, {}, kTestSr, 120.0, 2, 0.5);   // no effects: the dry signal
+    CHECK (s.getNumSamples() == 2 * kBar + (int) (0.5 * kTestSr), "render: length");
+    CHECK (identical (s, [&] { auto o = run (pr, {}, 2 * kBar);
+                               o.dry.setSize (2, s.getNumSamples(), true, true);
+                               return o.dry; }()), "render: matches playback");
+    CHECK (s.getMagnitude (2 * kBar + 200, 20000) == 0.f, "render: no third lap in the tail");
 
     Macros wild;
     wild.nudge = 1.f;

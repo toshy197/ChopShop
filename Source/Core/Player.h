@@ -55,7 +55,7 @@ public:
     float playheadStep() const noexcept { return playhead.load(); }   // -1 when stopped
     int playingLoop() const noexcept    { return lastLoop.load(); }
     int playingSlice() const noexcept   { return lastSlice.load(); }
-    int activeVoices() const noexcept;
+    int activeVoices() const noexcept   { return voicesActive.load(); }
 
 private:
     enum class Lane { sequencer, midi, preview };
@@ -118,15 +118,8 @@ private:
 
     std::atomic<int> previewRequest { 0 };
     std::atomic<float> playhead { -1.0f };
-    std::atomic<int> lastLoop { -1 }, lastSlice { -1 };
+    std::atomic<int> lastLoop { -1 }, lastSlice { -1 }, voicesActive { 0 };
 };
 
-struct Stems
-{
-    juce::AudioBuffer<float> dry, send1, send2;
-};
 
-// Offline bounce of `laps` passes of the sequence plus a tail, without the guide.
-Stems renderPattern (const Project&, const Macros&, double sampleRate, double bpm, int laps,
-                     double tailSeconds = 0.0);
 }

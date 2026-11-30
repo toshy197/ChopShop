@@ -93,11 +93,14 @@ public:
     void prepare (double sampleRate);
     void reset();
 
-    // Runs one chain in place. Returns false if it holds no active effect.
+    // Runs one chain in place. Returns false if it holds no active effect. A chain that has gone
+    // quiet is skipped until sound arrives again.
     bool process (int chain, const FxChain&, float* left, float* right, int numSamples, const FxContext&);
 
 private:
     ImpulseResponses irs;
     std::array<std::array<FxProcessor, kFxSlots>, kChains> slots;
+    std::array<int64_t, kChains> quiet {};   // samples of silence going in and coming out
+    int64_t sleepAfter = 0;
 };
 }

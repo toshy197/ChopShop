@@ -130,6 +130,8 @@ These choices are not documented anywhere else and may differ from what you expe
 - **Transient slicing** uses an energy-rise detector. It can miss onsets that do not raise the overall level, such as a legato vocal or a hat over a held bass.
 - **Pitch per step** (cell pitch and Rnd Pitch) is resampling, so a higher pitch also makes the slice shorter. Loop pitch, key matching and tempo use the time-stretcher instead.
 - **Grid size:** a bar must be a whole number of grid steps. Odd time signatures make the grid finer instead of drifting against the host.
+- **Idle effects sleep.** An effect chain whose input and output have been silent (below -120 dB) for 4 s stops processing until sound arrives. A delay's flutter then resumes from where it stopped instead of having moved on.
+- **The editor redraws only what changed:** the playhead strip, the sounding slice's dot, and knobs the host moved. Nothing is redrawn while nothing happens.
 
 ## Not implemented
 
@@ -139,14 +141,14 @@ These choices are not documented anywhere else and may differ from what you expe
 - A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
 - AU, CLAP, an installer, and macOS signing and notarisation.
 
-## Verification status (2026-11-30)
+## Verification status (2026-11-30, v0.4.0)
 
 | Check | Result |
 |---|---|
 | Windows build (MSVC 19.44) | Builds; all six test programs pass, also with `/permissive-` |
 | pluginval, strictness 10, on the Windows VST3 | Passes. Steinberg's own validator was not run. |
 | Real DAW on Windows | Loaded and used; no systematic test yet |
-| CPU | A full effects rack uses 14 % of one core at 44.1 kHz on the development machine |
+| CPU (development machine, 44.1 kHz) | Full effects rack: about 10 % of one core. Stopped, default effects: 0.06 %. Playing with nothing sent to the buses: 0.1 %. |
 
 Not checked yet:
 - macOS and Linux builds. They are covered by CI, but CI has not run.
