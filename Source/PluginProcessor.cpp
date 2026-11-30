@@ -2,6 +2,7 @@
 #include "Core/AudioFiles.h"
 #include "Core/Patterns.h"
 #include "Core/Stretch.h"
+#include "UI/Editor.h"
 #include <cmath>
 
 using namespace juce;
@@ -306,7 +307,7 @@ void ChopShopProcessor::setStateInformation (const void* data, int size)
 
 AudioProcessorEditor* ChopShopProcessor::createEditor()
 {
-    return new GenericAudioProcessorEditor (*this);   // replaced by the ChopShop editor in plan step 7
+    return new ChopShopEditor (*this);
 }
 
 AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ChopShopProcessor(); }

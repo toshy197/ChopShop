@@ -1,0 +1,388 @@
+#pragma once
+
+// Loop settings and slicing (right panel), plus the slice editor strip below.
+#include "Theme.h"
+#include "../Core/Slicer.h"
+
+namespace ui
+{
+constexpr const char* kModeNames[] { "Transient", "RMS", "Fixed", "Grid", "One Shot" };
+
+struct LoopPanel : juce::Component
+{
+    Context& ctx;
+    cs::SliceSettings pending;       // not applied until "Apply Slicing"
+    int pendingCount = 0, pendingFor = -1;
+    uint64_t pendingId = 0;
+    std::vector<int> appliedStarts;
+
+    Btn replace { "Replace", {} }, solo { "S", {} }, mute { "M", {} }, remove { "Delete", {} }, close { "X", {} },
+        play { ">", {} }, half { "/2", {} }, twice { "x2", {} }, stretch { "Timestretch", {} },
+        clearRange { "Clear", {} }, apply { "Apply Slicing", {} };
+    std::array<Btn, 5> modes;
+    Drag pitch, gain, tempo, sensitivity, minGap, count, gridBpm, gridDiv, from, to, declick;
+    std::function<void (int)> chooseReplacement;
+    std::function<void()> closed;
+
+    explicit LoopPanel (Context& c) : ctx (c)
+    {
+        replace.onClick = [this] { if (chooseReplacement) chooseReplacement (ctx.selectedLoop); };
+        solo.isOn = [this] { return loop().solo; };
+        solo.onClick = [this] { editLoop ([] (cs::Loop& l) { l.solo = ! l.solo; }); };
+        mute.isOn = [this] { return loop().mute; };
+        mute.onClick = [this] { editLoop ([] (cs::Loop& l) { l.mute = ! l.mute; }); };
+        remove.onClick = [this] { ctx.proc.shared.removeLoop (ctx.selectedLoop); ctx.sync(); if (closed) closed(); };
+        close.onClick = [this] { if (closed) closed(); };
+        play.onClick = [this] { ctx.proc.engine.player.preview ({ ctx.selectedLoop, -1 }); };
+        half.onClick = [this] { editLoop ([] (cs::Loop& l) { l.tempo = juce::jmax (20.0, l.tempo * 0.5); }); };
+        twice.onClick = [this] { editLoop ([] (cs::Loop& l) { l.tempo = juce::jmin (400.0, l.tempo * 2.0); }); };
+        stretch.isOn = [this] { return loop().stretch; };
+        stretch.onClick = [this] { editLoop ([] (cs::Loop& l) { l.stretch = ! l.stretch; }); };
+        clearRange.onClick = [this] { pending.rangeStart = pending.rangeEnd = 0.0; recount(); };
+        apply.onClick = [this] { ctx.proc.shared.reslice (ctx.selectedLoop, pending); ctx.sync(); };
+
+        for (int i = 0; i < 5; ++i)
+        {
+            modes[(size_t) i].label = kModeNames[i];
+            modes[(size_t) i].isOn = [this, i] { return (int) pending.mode == i; };
+            modes[(size_t) i].onClick = [this, i] { pending.mode = (cs::SliceMode) i; recount(); resized(); };
+            addAndMakeVisible (modes[(size_t) i]);
+        }
+
+        loopValue (pitch, "Pitch", -24, 24, 1.0,
+                   [] (const cs::Loop& l) { return (double) l.pitch; },
+                   [] (cs::Loop& l, double v) { l.pitch = juce::roundToInt (v); }, " st", 0.0);
+        loopValue (gain, "Gain", -24, 12, 0.5,
+                   [] (const cs::Loop& l) { return (double) l.gainDb; },
+                   [] (cs::Loop& l, double v) { l.gainDb = (float) v; }, " dB", 0.0);
+        loopValue (tempo, "Tempo", 40, 240, 0.1,
+                   [] (const cs::Loop& l) { return l.tempo; },
+                   [] (cs::Loop& l, double v) { l.tempo = v; }, " bpm", 120.0);
+        tempo.pixels = 600.f;
+
+        sensitivity.style = count.style = Drag::Style::bar;
+        sensitivity.name = "Sensitivity";
+        sensitivity.get = [this] { return pending.sensitivity; };
+        sensitivity.set = [this] (float v, const juce::ModifierKeys&) { pending.sensitivity = v; recount(); };
+        pendingValue (count, "Slices", 1, cs::kMaxSlices, 1.0, [this] { return (double) pending.fixedCount; },
+                      [this] (double v) { pending.fixedCount = juce::roundToInt (v); }, "", 16.0);
+        pendingValue (gridBpm, "Grid", 40, 240, 0.1, [this] { return pending.gridBpm > 0 ? pending.gridBpm : loop().tempo; },
+                      [this] (double v) { pending.gridBpm = v; }, " bpm", 120.0);
+        gridBpm.pixels = 600.f;
+
+        gridDiv.name = "Note";
+        gridDiv.get = [this] { return (float) divIndex() / 3.f; };
+        gridDiv.set = [this] (float v, const juce::ModifierKeys&) { pending.gridDiv = 4 << juce::roundToInt (v * 3.f); recount(); };
+        gridDiv.show = [] (float v) { return "1/" + juce::String (4 << juce::roundToInt (v * 3.f)); };
+        gridDiv.def = 1.f / 3.f;
+        gridDiv.pixels = 90.f;
+        minGap.name = "Min Gap";
+        minGap.get = [this] { return (float) pending.minGap / 4.f; };
+        minGap.set = [this] (float v, const juce::ModifierKeys&) { pending.minGap = juce::roundToInt (v * 4.f); recount(); };
+        minGap.show = [] (float v)
+        {
+            static const char* names[] { "Off", "1/32", "1/16", "1/8", "1/4" };
+            return juce::String (names[juce::roundToInt (v * 4.f)]);
+        };
+        minGap.def = 0.f;
+        minGap.pixels = 100.f;
+
+        auto seconds = [this] (Drag& d, const char* name, bool isStart)
+        {
+            d.name = name;
+            d.pixels = 400.f;
+            d.def = isStart ? 0.f : 1.f;
+            d.get = [this, isStart]
+            {
+                const double len = length();
+                return (float) ((isStart ? pending.rangeStart : (pending.rangeEnd > 0 ? pending.rangeEnd : len)) / len);
+            };
+            d.set = [this, isStart] (float v, const juce::ModifierKeys&)
+            {
+                const double len = length(), t = v * len;
+                const double end = pending.rangeEnd > 0 ? pending.rangeEnd : len;
+                if (isStart) pending.rangeStart = juce::jlimit (0.0, juce::jmax (0.0, end - 0.05), t);
+                else pending.rangeEnd = juce::jlimit (juce::jmin (len, pending.rangeStart + 0.05), len, t);
+                recount();
+            };
+            d.show = [this] (float v) { return juce::String (v * length(), 2) + " s"; };
+        };
+        seconds (from, "From", true);
+        seconds (to, "To", false);
+        pendingValue (declick, "De-click", 0, 30, 0.5, [this] { return (double) pending.declickMs; },
+                      [this] (double v) { pending.declickMs = (float) v; }, " ms", 3.0);
+
+        for (auto* comp : std::initializer_list<juce::Component*> { &replace, &solo, &mute, &remove, &close, &play, &half, &twice,
+                 &stretch, &clearRange, &apply, &pitch, &gain, &tempo, &sensitivity, &minGap, &count, &gridBpm, &gridDiv,
+                 &from, &to, &declick })
+            addAndMakeVisible (comp);
+    }
+
+    const cs::Loop& loop() const
+    {
+        static const cs::Loop none;
+        return ctx.selectedLoop >= 0 ? ctx.view.loops[(size_t) ctx.selectedLoop] : none;
+    }
+    double length() const
+    {
+        return loop().source != nullptr ? loop().source->length() / loop().source->sampleRate : 1.0;
+    }
+    int divIndex() const { return pending.gridDiv >= 32 ? 3 : pending.gridDiv >= 16 ? 2 : pending.gridDiv >= 8 ? 1 : 0; }
+
+    void editLoop (const std::function<void (cs::Loop&)>& fn)
+    {
+        const int slot = ctx.selectedLoop;
+        if (slot >= 0) ctx.edit ([&] (cs::Project& p) { fn (p.loops[(size_t) slot]); });
+        repaint();
+    }
+
+    template <typename Get, typename Set>
+    void loopValue (Drag& d, const char* name, double lo, double hi, double step, Get get, Set set, const char* unit, double def)
+    {
+        d.name = name;
+        d.def = (float) ((def - lo) / (hi - lo));
+        d.get = [this, lo, hi, get] { return (float) ((get (loop()) - lo) / (hi - lo)); };
+        d.begin = [this] { ctx.beginGesture(); };
+        d.set = [this, lo, hi, step, set, get] (float v, const juce::ModifierKeys&)
+        {
+            const double value = std::round ((lo + v * (hi - lo)) / step) * step;
+            const int slot = ctx.selectedLoop;
+            if (slot >= 0 && std::abs (value - get (loop())) > step * 0.5)
+                ctx.gestureEdit ([&] (cs::Project& p) { set (p.loops[(size_t) slot], value); });
+        };
+        d.show = [lo, hi, step, unit] (float v)
+        {
+            return juce::String (std::round ((lo + v * (hi - lo)) / step) * step, step < 1.0 ? 1 : 0) + unit;
+        };
+    }
+
+    template <typename Get, typename Set>
+    void pendingValue (Drag& d, const char* name, double lo, double hi, double step, Get get, Set set, const char* unit, double def)
+    {
+        d.name = name;
+        d.def = (float) ((def - lo) / (hi - lo));
+        d.get = [lo, hi, get] { return (float) ((get() - lo) / (hi - lo)); };
+        d.set = [this, lo, hi, step, set] (float v, const juce::ModifierKeys&)
+        {
+            set (std::round ((lo + v * (hi - lo)) / step) * step);
+            recount();
+        };
+        d.show = [lo, hi, step, unit] (float v)
+        {
+            return juce::String (std::round ((lo + v * (hi - lo)) / step) * step, step < 1.0 ? 1 : 0) + unit;
+        };
+    }
+
+    void recount()
+    {
+        const auto& l = loop();
+        if (l.loaded())
+            pendingCount = (int) cs::detectSlices (l.source->audio, l.source->sampleRate, pending, l.tempo).starts.size();
+        repaint();
+        for (auto* child : getChildren()) child->repaint();
+    }
+
+    // Reload the pending settings when a different loop (or a newly sliced one) is shown.
+    void refresh()
+    {
+        const auto& l = loop();
+        if (! l.loaded()) return;
+        if (pendingFor != ctx.selectedLoop || pendingId != l.id || appliedStarts != l.starts)
+        {
+            pendingFor = ctx.selectedLoop;
+            pendingId = l.id;
+            appliedStarts = l.starts;
+            pending = l.slicing;
+            pendingCount = (int) l.starts.size();
+            resized();
+        }
+        repaint();
+        for (auto* child : getChildren()) child->repaint();
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (12, 8);
+        auto header = r.removeFromTop (28);
+        close.setBounds (header.removeFromRight (28));
+        header.removeFromRight (4);
+        remove.setBounds (header.removeFromRight (56));
+        header.removeFromRight (4);
+        mute.setBounds (header.removeFromRight (28));
+        header.removeFromRight (4);
+        solo.setBounds (header.removeFromRight (28));
+        header.removeFromRight (4);
+        replace.setBounds (header.removeFromRight (64));
+
+        r.removeFromTop (6);
+        play.setBounds (r.removeFromTop (40).removeFromLeft (34).reduced (0, 4));
+        r.removeFromTop (8);
+        auto knobs = r.removeFromTop (26);
+        pitch.setBounds (knobs.removeFromLeft (72));
+        knobs.removeFromLeft (4);
+        gain.setBounds (knobs.removeFromLeft (82));
+        knobs.removeFromLeft (4);
+        tempo.setBounds (knobs.removeFromLeft (112));
+        knobs.removeFromLeft (4);
+        half.setBounds (knobs.removeFromLeft (28));
+        twice.setBounds (knobs.removeFromLeft (28));
+        stretch.setBounds (knobs.removeFromRight (86));
+
+        r.removeFromTop (28);                     // "Slice Settings" heading
+        auto row = r.removeFromTop (34);
+        const int w = row.getWidth() / 5;
+        for (auto& m : modes) m.setBounds (row.removeFromLeft (w).reduced (2, 0));
+
+        r.removeFromTop (8);
+        const auto first = r.removeFromTop (26);
+        r.removeFromTop (6);
+        const auto second = r.removeFromTop (26);
+        r.removeFromTop (6);
+        const auto third = r.removeFromTop (26);
+
+        const auto mode = pending.mode;
+        sensitivity.setVisible (mode == cs::SliceMode::Transient || mode == cs::SliceMode::Rms);
+        minGap.setVisible (mode == cs::SliceMode::Transient);
+        count.setVisible (mode == cs::SliceMode::Fixed);
+        gridBpm.setVisible (mode == cs::SliceMode::Grid);
+        gridDiv.setVisible (mode == cs::SliceMode::Grid);
+
+        sensitivity.setBounds (first.withTrimmedRight (90));
+        count.setBounds (first.withTrimmedRight (90));
+        gridBpm.setBounds (first.withWidth (150));
+        gridDiv.setBounds (first.withTrimmedLeft (156).withWidth (90));
+        minGap.setBounds (second.withWidth (140));
+
+        from.setBounds (third.withWidth (130));
+        to.setBounds (third.withTrimmedLeft (136).withWidth (130));
+        clearRange.setBounds (third.withTrimmedLeft (272).withWidth (60));
+        declick.setBounds (second.withTrimmedLeft (272).withWidth (138));
+        apply.setBounds (r.removeFromBottom (30));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        box (g, getLocalBounds(), col::panel);
+        const auto& l = loop();
+        if (! l.loaded()) return;
+
+        juce::String info = juce::String (l.tempo, 1) + " BPM   " + cs::keyName (l.key);
+        const float semis = cs::totalSemitones (ctx.view, ctx.selectedLoop);
+        if (semis != 0.f) info << "   (" << (semis > 0 ? "+" : "") << juce::roundToInt (semis) << " st)";
+        drawText (g, l.name, { 12, 5, getWidth() - 270, 18 }, col::text, 13.f, juce::Justification::centredLeft, true);
+        drawText (g, info, { 12, 23, getWidth() - 270, 15 }, col::dim, 11.f, juce::Justification::centredLeft);
+
+        g.setColour (col::text.withAlpha (0.85f));
+        drawWave (g, *l.source, 0, l.source->length(), { 54.f, 44.f, (float) getWidth() - 66.f, 36.f });
+
+        drawText (g, "Slice Settings", { 12, 122, 160, 20 }, col::text, 14.f, juce::Justification::centredLeft, true);
+        drawText (g, juce::String (kModeNames[(int) pending.mode]) + "  -  " + juce::String (pendingCount) + " slices",
+                  { getWidth() - 212, 122, 200, 20 }, col::dim, 12.f, juce::Justification::centredRight);
+    }
+};
+
+//==============================================================================
+// The loop's waveform with its slices. Click plays a slice, double-click adds or removes a
+// marker, the end handles set the range (applied with "Apply Slicing").
+struct WaveStrip : juce::Component
+{
+    Context& ctx;
+    LoopPanel& panel;
+    int dragging = 0;                // 1 = range start, 2 = range end
+
+    WaveStrip (Context& c, LoopPanel& p) : ctx (c), panel (p) {}
+
+    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (16.f, 8.f).withTrimmedTop (22.f); }
+
+    float xOf (int sample) const
+    {
+        const auto a = area();
+        return a.getX() + a.getWidth() * (float) sample / (float) juce::jmax (1, panel.loop().source->length());
+    }
+    int sampleAt (float x) const
+    {
+        const auto a = area();
+        return juce::roundToInt (juce::jlimit (0.f, 1.f, (x - a.getX()) / a.getWidth()) * (float) panel.loop().source->length());
+    }
+    int sliceAt (float x) const
+    {
+        const auto& l = panel.loop();
+        const int s = sampleAt (x);
+        if (s >= l.end) return -1;
+        for (int i = (int) l.starts.size() - 1; i >= 0; --i)
+            if (s >= l.starts[(size_t) i]) return i;
+        return -1;
+    }
+    float rangeX (bool start) const
+    {
+        const auto& l = panel.loop();
+        const double sr = l.source->sampleRate;
+        return xOf (start ? juce::roundToInt (panel.pending.rangeStart * sr)
+                          : panel.pending.rangeEnd > 0 ? juce::roundToInt (panel.pending.rangeEnd * sr) : l.source->length());
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        box (g, getLocalBounds(), col::panel);
+        const auto& l = panel.loop();
+        if (! l.loaded()) return;
+        const auto a = area();
+        drawText (g, l.name + "   " + juce::String ((int) l.starts.size()) + " slices   " + juce::String (panel.length(), 2) + " s",
+                  { 16, 6, 400, 18 }, col::text, 12.f, juce::Justification::centredLeft);
+        drawText (g, "click: play    double-click: add / remove marker", { getWidth() - 416, 6, 400, 18 }, col::dim, 11.f,
+                  juce::Justification::centredRight);
+
+        box (g, a.toNearestInt(), col::space);
+        const int n = (int) l.starts.size();
+        for (int i = 0; i < n; ++i)
+        {
+            const int from = l.starts[(size_t) i], to = i + 1 < n ? l.starts[(size_t) i + 1] : l.end;
+            g.setColour (sliceColour (ctx.selectedLoop, (float) i / (float) n));
+            drawWave (g, *l.source, from, to, { xOf (from), a.getY() + 4.f, xOf (to) - xOf (from), a.getHeight() - 8.f });
+            g.setColour (col::accent);
+            g.fillRect (xOf (from), a.getY(), 1.f, a.getHeight());
+            juce::Path flag;
+            flag.addTriangle (xOf (from), a.getY(), xOf (from) + 7.f, a.getY(), xOf (from), a.getY() + 7.f);
+            g.fillPath (flag);
+        }
+        for (bool start : { true, false })
+        {
+            const float x = rangeX (start);
+            g.setColour (col::warn);
+            g.fillRect (x - 1.f, a.getY(), 2.f, a.getHeight());
+            g.fillRect (start ? x : x - 12.f, a.getCentreY() - 12.f, 12.f, 24.f);
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        dragging = 0;
+        if (! panel.loop().loaded()) return;
+        if (std::abs (e.position.x - rangeX (true) - 6.f) < 9.f && std::abs (e.position.y - area().getCentreY()) < 16.f) dragging = 1;
+        else if (std::abs (e.position.x - rangeX (false) + 6.f) < 9.f && std::abs (e.position.y - area().getCentreY()) < 16.f) dragging = 2;
+        else if (const int s = sliceAt (e.position.x); s >= 0 && e.getNumberOfClicks() == 1)
+            ctx.proc.engine.player.preview ({ ctx.selectedLoop, s });
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragging == 0) return;
+        const float v = (float) sampleAt (e.position.x) / (float) panel.loop().source->length();
+        (dragging == 1 ? panel.from : panel.to).set (v, e.mods);
+        repaint();
+    }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        const auto& l = panel.loop();
+        if (! l.loaded()) return;
+        const float a = area().getWidth();
+        const int near = juce::roundToInt (5.f / a * (float) l.source->length());   // 5 px
+        const int at = sampleAt (e.position.x);
+        int marker = -1;
+        for (int i = 1; i < (int) l.starts.size(); ++i)
+            if (std::abs (l.starts[(size_t) i] - at) <= near) marker = i;
+        if (marker >= 0) ctx.proc.shared.removeMarker (ctx.selectedLoop, marker);
+        else ctx.proc.shared.addMarker (ctx.selectedLoop, at);
+        ctx.sync();
+    }
+};
+}

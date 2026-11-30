@@ -1,0 +1,325 @@
+// Drives the editor without a window: synthetic mouse events, drops, and PNG snapshots.
+//   ChopShopUiTest [snapshot-folder]
+#include "TestUtil.h"
+#include "Core/AudioFiles.h"
+#include "UI/Editor.h"
+
+using namespace cs;
+using juce::File;
+using juce::ModifierKeys;
+
+constexpr double kSr = 48000.0;
+static File shots;
+
+static juce::MouseEvent mouse (juce::Component& c, juce::Point<float> at, juce::Point<float> down,
+                               ModifierKeys mods = ModifierKeys::leftButtonModifier, int clicks = 1)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(), at, mods, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+             &c, &c, now, down, now, clicks, at.getDistanceFrom (down) > 2.f };
+}
+static void click (juce::Component& c, juce::Point<float> at, ModifierKeys mods = ModifierKeys::leftButtonModifier)
+{
+    c.mouseDown (mouse (c, at, at, mods));
+    c.mouseUp (mouse (c, at, at, mods));
+}
+static void click (juce::Component& c) { click (c, c.getLocalBounds().toFloat().getCentre()); }
+static void doubleClick (juce::Component& c, juce::Point<float> at)
+{
+    c.mouseDoubleClick (mouse (c, at, at, ModifierKeys::leftButtonModifier, 2));
+}
+static void drag (juce::Component& c, juce::Point<float> from, juce::Point<float> to,
+                  ModifierKeys mods = ModifierKeys::leftButtonModifier)
+{
+    c.mouseDown (mouse (c, from, from, mods));
+    c.mouseDrag (mouse (c, to, from, mods));
+    c.mouseUp (mouse (c, to, from, mods));
+}
+static void drop (juce::DragAndDropTarget& target, const juce::var& what, juce::Point<int> at)
+{
+    target.itemDropped ({ what, nullptr, at });
+}
+
+static void snapshot (ChopShopEditor& editor, const char* name)
+{
+    if (shots == File()) return;
+    const auto image = editor.createComponentSnapshot (editor.getLocalBounds());
+    const auto file = shots.getChildFile (juce::String (name) + ".png");
+    file.deleteFile();
+    juce::FileOutputStream out (file);
+    juce::PNGImageFormat().writeImageToStream (image, out);
+}
+
+static void makeLibrary (const File& root)
+{
+    auto write = [&] (const char* path, std::shared_ptr<Sample> s)
+    {
+        const auto f = root.getChildFile (path);
+        f.getParentDirectory().createDirectory();
+        writeWav (f, s->audio, kSr);
+    };
+    write ("Perc/Clicks 120.wav", makeHits (8, 2.0, kSr));
+    write ("Perc/Rolls.wav", makeHits (16, 2.0, kSr));
+    write ("Bass/Low Stabs.wav", makeHits (6, 240.0 / 150.0, kSr));
+    write ("Melody/Chords.wav", makeChord ({ 50, 53, 57 }, 240.0 / 128.0, kSr));
+}
+
+int main (int argc, char** argv)
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1)
+    {
+        shots = File::getCurrentWorkingDirectory().getChildFile (argv[1]);
+        shots.createDirectory();
+    }
+    const auto temp = File::getSpecialLocation (File::tempDirectory).getChildFile ("chopshop_ui_" + juce::Uuid().toString());
+    const auto libDir = temp.getChildFile ("lib");
+    makeLibrary (libDir);
+
+    {
+        ChopShopProcessor proc (temp.getChildFile ("settings"));
+        proc.setPlayConfigDetails (0, 2, kSr, 256);
+        proc.prepareToPlay (kSr, 256);
+        std::unique_ptr<ChopShopEditor> editor (dynamic_cast<ChopShopEditor*> (proc.createEditor()));
+        CHECK (editor != nullptr, "editor created");
+        if (editor == nullptr) return testResult();
+        auto& root = *editor->root;
+        auto& view = root.ctx.view;
+        auto& cells = view.pattern.cells;
+        auto& grid = root.sequence.grid;
+
+        CHECK (root.orbs.choose.isVisible(), "empty state offers a loop");
+        snapshot (*editor, "01_empty");
+
+        click (root.orbs.choose);
+        CHECK (root.overlay != nullptr, "library opens");
+        snapshot (*editor, "02_library_no_folder");
+        root.closeOverlay();
+
+        proc.setLibraryFolder (libDir);
+        CHECK (proc.library.waitUntilAnalysed (30000), "library analysed");
+        click (root.top.library);
+        auto* lib = root.overlay != nullptr ? dynamic_cast<ui::LibraryPanel*> (root.overlay->content.get()) : nullptr;
+        CHECK (lib != nullptr && lib->rows.size() == 4, "library lists the folder");
+        snapshot (*editor, "03_library");
+        if (lib != nullptr)
+        {
+            click (*lib, lib->categoryRow (1).getCentre().toFloat());
+            CHECK (lib->rows.size() == 1 && lib->rows[0].category == "Bass", "category filter");
+        }
+        root.closeOverlay();
+
+        proc.loadLoop (libDir.getChildFile ("Perc/Clicks 120.wav"));
+        root.ctx.sync();
+        CHECK (view.loadedCount() == 1 && ! cells.empty() && ! root.orbs.choose.isVisible(), "loop shown with a sequence");
+        while (view.pattern.bars > 1) click (root.sequence.half);   // the first random pattern may be two bars
+
+        // sequence editing
+        click (root.sequence.choose);
+        auto* presets = root.overlay != nullptr ? dynamic_cast<ui::PresetPanel*> (root.overlay->content.get()) : nullptr;
+        CHECK (presets != nullptr, "preset picker opens");
+        snapshot (*editor, "04_presets");
+        if (presets != nullptr)
+            click (*presets, presets->item (0).getCentre().toFloat());   // quarters
+        root.closeOverlay();
+        CHECK (cells.size() == 4 && view.pattern.preset == 0, "preset applied");
+
+        const float h = (float) grid.getHeight();
+        auto mid = [&] (int cell, float x = 0.5f) { const auto r = grid.cellBounds (cell); return juce::Point<float> (r.getX() + r.getWidth() * x, h * 0.55f); };
+
+        click (grid, mid (1));
+        CHECK (root.ctx.selectedCell == 1 && root.sequence.bar.isVisible(), "click selects a cell");
+
+        doubleClick (grid, mid (0));
+        CHECK (cells.size() == 5, "double-click cuts a cell");
+        click (root.undo);
+        CHECK (cells.size() == 4, "undo");
+        click (root.redo);
+        CHECK (cells.size() == 5, "redo");
+        click (root.undo);
+
+        auto handle = grid.fadeInHandle (0);
+        drag (grid, handle, { grid.cellBounds (0).getCentreX(), handle.y });
+        CHECK (std::abs (cells[0].fadeIn - 0.5f) < 0.05f && cells[1].fadeIn == 0.f, "drag fade-in handle");
+        handle = grid.fadeOutHandle (1);
+        drag (grid, handle, { grid.cellBounds (1).getX() + grid.cellBounds (1).getWidth() * 0.4f, handle.y },
+              ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::commandModifier));
+        CHECK (cells[0].fadeOut > 0.4f && cells[3].fadeOut > 0.5f, "ctrl-drag applies to every cell");
+        doubleClick (grid, grid.fadeInHandle (0));
+        CHECK (cells[0].fadeIn == 0.f, "double-click resets a handle");
+
+        handle = grid.gateHandle (2);
+        drag (grid, handle, { grid.cellBounds (2).getX() + grid.cellBounds (2).getWidth() * 0.5f, handle.y });
+        CHECK (std::abs (cells[2].gate - 0.5f) < 0.05f, "drag gate handle");
+
+        const auto edge = juce::Point<float> (grid.cellBounds (3).getRight() - 2.f, h * 0.5f);
+        drag (grid, edge, { grid.cellBounds (3).getCentreX(), h * 0.5f });
+        CHECK (cells[3].length == 2, "drag right edge resizes");
+
+        const auto first = patterns::refOf (view, cells[0]), second = patterns::refOf (view, cells[1]);
+        drag (grid, mid (0), mid (1));
+        CHECK (patterns::refOf (view, view.pattern.cells[0]) == second && patterns::refOf (view, view.pattern.cells[1]) == first,
+               "drag moves a cell onto another");
+
+        click (grid, mid (0), ModifierKeys::rightButtonModifier);
+        CHECK (view.pattern.cells[0].locked, "right-click locks");
+        click (root.top.randomize);
+        CHECK (! cells.empty() && cells[0].locked && cells[0].start == 0, "randomize keeps the locked cell");
+
+        click (root.sequence.choose);
+        presets = dynamic_cast<ui::PresetPanel*> (root.overlay->content.get());
+        click (*presets, presets->item (1).getCentre().toFloat());       // eighths
+        root.closeOverlay();
+
+        drop (grid, ui::sliceDrag ({ 0, 7 }), { (int) grid.cellBounds (2).getCentreX(), 40 });
+        CHECK (patterns::refOf (view, view.pattern.cells[2]) == (SliceRef { 0, 7 }), "drop a slice on a cell");
+
+        click (grid, mid (3));
+        auto& bar = root.sequence.bar;
+        click (bar.bus1);
+        CHECK (view.pattern.cells[3].bus1, "cell bar: bus 1");
+        drag (bar.pitch, { 30.f, 12.f }, { 30.f, -23.f });
+        CHECK (view.pattern.cells[3].pitch > 0, "cell bar: pitch drag");
+        doubleClick (bar.pitch, { 30.f, 12.f });
+        CHECK (view.pattern.cells[3].pitch == 0, "cell bar: double-click resets");
+        const auto count = cells.size();
+        click (bar.remove);
+        CHECK (view.pattern.cells.size() == count - 1 && root.ctx.selectedCell == -1, "cell bar: delete");
+
+        click (root.sequence.rndClear);
+        auto* rnd = dynamic_cast<ui::RndClearPanel*> (root.overlay->content.get());
+        CHECK (rnd != nullptr, "rnd / clear opens");
+        if (rnd != nullptr)
+        {
+            click (rnd->rnd[2]);
+            click (rnd->rnd[1]);
+            click (rnd->rnd[0]);
+            snapshot (*editor, "05_rnd_clear");
+            click (rnd->clear[2]);
+            bool single = true;
+            for (auto& c : view.pattern.cells) single = single && (c.repeats == 1 || c.locked);
+            CHECK (single, "clear repeats");
+            click (rnd->rnd[0]);
+            click (rnd->rnd[2]);
+            click (rnd->rnd[4]);
+        }
+        root.closeOverlay();
+
+        click (root.sequence.twice);
+        CHECK (view.pattern.bars == 2, "x2 doubles the length");
+        click (root.sequence.half);
+        CHECK (view.pattern.bars == 1, "/2 halves it");
+
+        // macros, guide, global pitch
+        drag (root.macros.knobs[3], { 20.f, 30.f }, { 20.f, -18.f });
+        CHECK (proc.macros().tight > 0.2f, "macro knob drives its parameter");
+        click (root.macros.options);
+        snapshot (*editor, "06_scales");
+        root.closeOverlay();
+        click (root.top.guide);
+        auto* guide = dynamic_cast<ui::GuidePanel*> (root.overlay->content.get());
+        if (guide != nullptr) click (guide->types[4]);
+        snapshot (*editor, "07_guide");
+        root.closeOverlay();
+        CHECK (view.guide.type == GuideType::Dubstep, "guide chosen");
+        drag (root.top.pitch, { 30.f, 20.f }, { 30.f, -5.f });
+        CHECK (view.globalPitch == 3, "global pitch knob");
+
+        // three loops, then play a bit so the playhead and highlight show
+        proc.loadLoop (libDir.getChildFile ("Bass/Low Stabs.wav"));
+        proc.loadLoop (libDir.getChildFile ("Melody/Chords.wav"));
+        root.ctx.sync();
+        click (root.top.randomize);
+        click (root.top.slices);
+        click (root.top.play);
+        {
+            juce::AudioBuffer<float> buf (2, 256);
+            juce::MidiBuffer midi;
+            for (int i = 0; i < 130; ++i) proc.processBlock (buf, midi);
+        }
+        root.ctx.selectedCell = view.pattern.cells.empty() ? -1 : 0;
+        root.tick();
+        root.ctx.sync();
+        snapshot (*editor, "08_sequence_three_loops");
+
+        // loop panel and slice editor
+        click (root.orbs, root.orbs.orbBounds (0).getCentre().translated (0.f, root.orbs.orbBounds (0).getHeight() * 0.47f));
+        CHECK (root.ctx.selectedLoop == 0 && root.loopPanel.isVisible() && root.strip.isVisible(), "clicking a circle opens its panel");
+        auto& panel = root.loopPanel;
+        snapshot (*editor, "09_loop_transient");
+        click (panel.modes[2]);
+        CHECK (panel.pendingCount == 16 && view.loops[0].starts.size() == 8, "pending slicing previews the count");
+        snapshot (*editor, "10_loop_fixed");
+        click (panel.apply);
+        CHECK (view.loops[0].starts.size() == 16, "apply slicing");
+        click (panel.modes[3]);
+        snapshot (*editor, "11_loop_grid");
+        click (panel.mute);
+        CHECK (view.loops[0].mute, "mute");
+        click (panel.mute);
+        click (panel.twice);
+        CHECK (std::abs (view.loops[0].tempo - 240.0) < 1.0, "tempo x2");
+        click (panel.half);
+
+        auto& strip = root.strip;
+        const auto where = juce::Point<float> ((strip.xOf (view.loops[0].starts[3]) + strip.xOf (view.loops[0].starts[4])) * 0.5f, strip.area().getCentreY());
+        doubleClick (strip, where);
+        CHECK (view.loops[0].starts.size() == 17, "double-click adds a marker");
+        doubleClick (strip, where);
+        CHECK (view.loops[0].starts.size() == 16, "double-click removes it");
+        click (panel.close);
+        CHECK (! root.loopPanel.isVisible() && root.sequence.isVisible(), "panel closes");
+
+        // keyboard
+        click (root.tabs[1]);
+        CHECK (root.keyboard.isVisible(), "keyboard tab");
+        drop (root.keyboard, ui::sliceDrag ({ 1, 2 }), root.keyboard.keyBounds (13).getCentre().toInt());
+        CHECK (view.keyMap[13] == (SliceRef { 1, 2 }), "drop a slice on a key");
+        click (root.keyboard, root.keyboard.keyBounds (40).getCentre(), ModifierKeys::rightButtonModifier);
+        CHECK (! view.keyMap[40].valid(), "right-click clears a key");
+        snapshot (*editor, "12_keyboard");
+
+        // effects
+        click (root.tabs[2]);
+        CHECK (root.effects.isVisible(), "effects tab");
+        auto& fx = root.effects;
+        fx.slots[0]->type.setSelectedId ((int) FxType::Dynamics + 1, juce::sendNotificationSync);
+        fx.slots[1]->type.setSelectedId ((int) FxType::Filter + 1, juce::sendNotificationSync);
+        fx.slots[2]->type.setSelectedId ((int) FxType::Shaper + 1, juce::sendNotificationSync);
+        CHECK (view.chains[2].slots[0].type == FxType::Dynamics && view.chains[2].slots[2].type == FxType::Shaper, "choose effects");
+        fx.slots[0]->mode.setSelectedId (4, juce::sendNotificationSync);
+        CHECK (view.chains[2].slots[0].mode == 3 && juce::String (fx.slots[0]->knobs[0].name) == "Depth", "OTT mode swaps the knobs");
+        fx.move (0, 1);
+        CHECK (view.chains[2].slots[0].type == FxType::Filter && view.chains[2].slots[1].type == FxType::Dynamics, "reorder slots");
+        fx.slots[2]->mode.setSelectedId (fxModeCount (FxType::Shaper), juce::sendNotificationSync);
+        auto& curve = fx.slots[2]->curve;
+        const auto points = view.chains[2].slots[2].points.size();
+        click (curve, curve.toScreen ({ 0.5f, 0.2f }));
+        CHECK (view.chains[2].slots[2].points.size() == points + 1, "draw a shaper point");
+        click (curve, curve.toScreen ({ 0.75f, 0.9f }));
+        snapshot (*editor, "13_effects_master");
+        doubleClick (curve, curve.toScreen ({ 0.5f, 0.2f }));
+        CHECK (view.chains[2].slots[2].points.size() == points + 1, "remove a shaper point");
+        click (fx.tabs[0]);
+        CHECK (fx.chain == 0 && view.chains[0].slots[0].type == FxType::Delay, "bus 1 holds the delay");
+        snapshot (*editor, "14_effects_bus1");
+
+        // resizing scales the whole interface
+        editor->setSize (ui::kWidth * 3 / 4, ui::kHeight * 3 / 4);
+        click (root.tabs[0]);
+        snapshot (*editor, "15_scaled_75");
+        editor->setSize (ui::kWidth, ui::kHeight);
+
+        click (root.clear);
+        CHECK (view.loadedCount() == 0 && root.orbs.choose.isVisible(), "clear all");
+        click (root.undo);
+        CHECK (view.loadedCount() == 3, "clear all can be undone");
+
+        editor.reset();
+        std::unique_ptr<juce::AudioProcessorEditor> again (proc.createEditor());
+        CHECK (again != nullptr, "editor reopens");
+    }
+
+    temp.deleteRecursively();
+    return testResult();
+}

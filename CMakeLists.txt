@@ -63,9 +63,12 @@ if(CHOPSHOP_BUILD_TESTS)
     chopshop_add_test(ChopShopFxTest Tests/FxTest.cpp)
 
     chopshop_add_test(ChopShopProcessorTest Tests/ProcessorTest.cpp)
-    target_sources(ChopShopProcessorTest PRIVATE Source/PluginProcessor.cpp)
-    target_link_libraries(ChopShopProcessorTest PRIVATE
-        juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics)
+    chopshop_add_test(ChopShopUiTest Tests/UiTest.cpp)
+    foreach(t ChopShopProcessorTest ChopShopUiTest)
+        target_sources(${t} PRIVATE Source/PluginProcessor.cpp Source/UI/Editor.cpp)
+        target_link_libraries(${t} PRIVATE
+            juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics)
+    endforeach()
 endif()
 
 # ---- plugin ----------------------------------------------------------------------------------
@@ -86,7 +89,8 @@ if(CHOPSHOP_BUILD_PLUGIN)
         COPY_PLUGIN_AFTER_BUILD FALSE)
 
     target_sources(ChopShop PRIVATE
-        Source/PluginProcessor.cpp)
+        Source/PluginProcessor.cpp
+        Source/UI/Editor.cpp)
 
     target_link_libraries(ChopShop
         PRIVATE
