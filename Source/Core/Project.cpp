@@ -1,4 +1,5 @@
 #include "Project.h"
+#include "Fx.h"
 #include "Patterns.h"
 #include "Slicer.h"
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -40,11 +41,8 @@ juce::StringArray split (const juce::String& s) { return juce::StringArray::from
 Project makeDefaultProject()
 {
     Project p;
-    for (auto& c : p.chains)
-        for (auto& s : c.slots)
-            s.p.fill (0.5f);
-    p.chains[0].slots[0].type = FxType::Delay;
-    p.chains[1].slots[0].type = FxType::Reverb;
+    p.chains[0].slots[0] = defaultSlot (FxType::Delay, 0, true);
+    p.chains[1].slots[0] = defaultSlot (FxType::Reverb, 0, true);
     return p;
 }
 
