@@ -172,6 +172,7 @@ struct Macros
     int scale = 0;
     bool bipolar = true;
     int notes = 0xfff;            // the Custom scale: one bit per semitone
+    bool sequence = true;         // false (MIDI only): the step sequence stays silent, MIDI still plays
     float outGainDb = 0.0f;
 };
 

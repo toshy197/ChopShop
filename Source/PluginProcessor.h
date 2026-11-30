@@ -20,6 +20,7 @@ inline constexpr const char* bipolar = "bipolar";
 inline constexpr const char* gain = "gain";
 inline constexpr const char* play = "play";
 inline constexpr const char* bpm = "bpm";
+inline constexpr const char* midiOnly = "midiOnly";
 }
 
 class ChopShopProcessor : public juce::AudioProcessor

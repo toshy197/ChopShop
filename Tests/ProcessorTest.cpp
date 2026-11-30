@@ -132,6 +132,17 @@ static void testProcessor (const File& dir, const File& temp)
 
     const auto note = juce::MidiMessage::noteOn (1, kRootNote, 1.0f);
     CHECK (peak (run (*p, 4800, 256, nullptr, &note)) > 0.05f, "midi note plays while stopped");
+    run (*p, 48000);                                  // let it ring out
+    {
+        set (*p, ids::midiOnly, 1.f);
+        Head host;
+        p->setPlayHead (&host);
+        CHECK (peak (run (*p, 48000, 256, &host)) < 1.0e-4f, "MIDI only: the host plays, the sequence stays silent");
+        CHECK (peak (run (*p, 4800, 256, &host, &note)) > 0.05f, "MIDI only: notes still play");
+        p->setPlayHead (nullptr);
+        set (*p, ids::midiOnly, 0.f);
+        run (*p, 48000);
+    }
 
     Head head;
     head.bpm = 150.0;
@@ -180,7 +191,9 @@ static void testProcessor (const File& dir, const File& temp)
     // bounce
     set (*p, ids::bpm, 100.f);
     p->worker.update (p->currentBpm());
+    set (*p, ids::midiOnly, 1.f);                     // the bounce renders the sequence anyway
     const auto wav = p->bounceToTempFile (2);
+    set (*p, ids::midiOnly, 0.f);
     CHECK (wav.existsAsFile(), "bounce: file written");
     if (wav.existsAsFile())
     {

@@ -318,6 +318,23 @@ void SharedProject::removeMarker (int slot, int index)
     });
 }
 
+void SharedProject::moveMarker (int slot, int index, int sample)
+{
+    if (! slotOk (slot)) return;
+    const juce::ScopedLock wl (writer);
+    auto l = snapshot().loops[(size_t) slot];
+    const int n = (int) l.starts.size();
+    if (! l.loaded() || index < 0 || index >= n) return;
+    const int lo = index > 0 ? l.starts[(size_t) index - 1] + kMinSliceSamples : 0;
+    const int hi = (index + 1 < n ? l.starts[(size_t) index + 1] : l.end) - kMinSliceSamples;
+    if (hi < lo) return;
+    const int at = juce::jlimit (lo, hi, sample);
+    if (at == l.starts[(size_t) index]) return;
+    l.starts[(size_t) index] = at;
+    clearProcessed (l);
+    edit ([&] (Project& p) { p.loops[(size_t) slot] = l; });
+}
+
 void SharedProject::clearAll()
 {
     edit ([] (Project& p) { p = makeDefaultProject(); });

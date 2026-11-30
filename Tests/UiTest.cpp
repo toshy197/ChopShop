@@ -213,6 +213,17 @@ int main (int argc, char** argv)
         const auto count = cells.size();
         click (bar.remove);
         CHECK (view.pattern.cells.size() == count - 1 && root.ctx.selectedCell == -1, "cell bar: delete");
+        {
+            click (grid, mid (1));
+            const auto before = cells.size();
+            grid.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
+            CHECK (cells.size() == before - 1 && root.ctx.selectedCell == 1, "Delete removes the selected cell and selects the next");
+            grid.keyPressed (juce::KeyPress (juce::KeyPress::backspaceKey));
+            CHECK (cells.size() == before - 2, "and again");
+            click (root.undo);
+            click (root.undo);
+            CHECK (cells.size() == before, "undo brings them back");
+        }
 
         click (root.sequence.rndClear);
         auto* rnd = dynamic_cast<ui::RndClearPanel*> (root.overlay->content.get());
@@ -314,6 +325,10 @@ int main (int argc, char** argv)
         root.closeOverlay();
         drag (root.top.pitch, { 30.f, 20.f }, { 30.f, -5.f });
         CHECK (view.globalPitch == 3, "global pitch knob");
+        click (root.top.midiOnly);
+        CHECK (! proc.macros().sequence && root.top.midiOnly.isOn(), "MIDI only button");
+        click (root.top.midiOnly);
+        CHECK (proc.macros().sequence, "and off again");
 
         // three loops, then play a bit so the playhead and highlight show
         proc.loadLoop (libDir.getChildFile ("Bass/Low Stabs.wav"));
@@ -445,6 +460,25 @@ int main (int argc, char** argv)
         CHECK (view.loops[0].starts.size() == 17, "double-click adds a marker");
         doubleClick (strip, where);
         CHECK (view.loops[0].starts.size() == 16, "double-click removes it");
+        {
+            click (strip, where);
+            CHECK (strip.selected == 3 && strip.startBox.isVisible(), "click selects a slice");
+            const int was = view.loops[0].starts[3];
+            const double sr = view.loops[0].source->sampleRate;
+            strip.startBox.setText (juce::String ((was + 2000) / sr, 4));
+            strip.startBox.onReturnKey();
+            CHECK (std::abs (view.loops[0].starts[3] - (was + 2000)) <= 3, "typing a start moves the slice");
+            snapshot (*editor, "11a_slice_start");
+            strip.startBox.setText ("10 ms");
+            strip.startBox.onReturnKey();
+            CHECK (view.loops[0].starts[3] == view.loops[0].starts[2] + kMinSliceSamples, "a typed start stays after the previous slice");
+            strip.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
+            CHECK (view.loops[0].starts.size() == 15 && strip.selected == 2, "Delete removes the selected marker");
+            click (root.undo);
+            click (root.undo);
+            click (root.undo);
+            CHECK (view.loops[0].starts.size() == 16 && view.loops[0].starts[3] == was, "and it all undoes");
+        }
         click (panel.close);
         CHECK (! root.loopPanel.isVisible() && root.sequence.isVisible(), "panel closes");
 

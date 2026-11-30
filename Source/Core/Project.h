@@ -43,6 +43,8 @@ public:
     void reslice (int slot, const SliceSettings&);
     void addMarker (int slot, int sample);
     void removeMarker (int slot, int index);
+    // Moves where slice `index` starts, kept at least kMinSliceSamples from its neighbours.
+    void moveMarker (int slot, int index, int sample);
     void clearAll();
 
     // Result of the stretch worker. Ignored if the loop has changed since. Not undoable.

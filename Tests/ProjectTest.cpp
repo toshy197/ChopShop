@@ -316,6 +316,24 @@ static void testInOrder()
     }
 }
 
+static void testMoveMarker()
+{
+    SharedProject sp;
+    load (sp, 0);
+    const auto before = sp.project.loops[0].starts;
+    sp.moveMarker (0, 3, before[3] + 1000);
+    CHECK (sp.project.loops[0].starts[3] == before[3] + 1000 && sp.project.loops[0].starts.size() == before.size(),
+           "move marker: a slice starts where it is told");
+    sp.moveMarker (0, 3, 0);
+    CHECK (sp.project.loops[0].starts[3] == before[2] + kMinSliceSamples, "move marker: kept after its neighbour");
+    sp.moveMarker (0, 7, 10000000);
+    CHECK (sp.project.loops[0].starts[7] == sp.project.loops[0].end - kMinSliceSamples, "move marker: kept before the end");
+    sp.undo();
+    sp.undo();
+    sp.undo();
+    CHECK (sp.project.loops[0].starts == before, "move marker: undoable");
+}
+
 static void testMarkersAndUndo()
 {
     SharedProject sp;
@@ -427,6 +445,7 @@ int main()
     testCellOps();
     testInOrder();
     testMarkersAndUndo();
+    testMoveMarker();
     testProcessed();
     testState();
     return testResult();

@@ -142,7 +142,7 @@ void Root::refresh()
 
     top.refresh();
     orbs.refresh();
-    if (editing) { loopPanel.refresh(); strip.repaint(); }
+    if (editing) { loopPanel.refresh(); strip.refresh(); }
     if (sequence.isVisible()) sequence.refresh();
     if (keyboard.isVisible()) keyboard.repaint();
     if (effects.isVisible()) effects.refresh();

@@ -275,6 +275,16 @@ static void testOffsets()
            "offset: the cell before a late one lasts until it starts");
 }
 
+static void testMidiOnly()
+{
+    const auto pr = quarters();
+    Macros m;
+    m.sequence = false;
+    CHECK (silent (run (pr, m, kBar).dry), "MIDI only: a playing transport leaves the sequence silent");
+    const auto o = run (pr, m, 20000, 512, true, { { 100, kRootNote + 2, true } });
+    CHECK (near (o.at (300), 0.3f), "MIDI only: notes still play");
+}
+
 static void testMacros()
 {
     auto pr = quarters();
@@ -497,6 +507,7 @@ int main()
     testBlockSizeIndependence();
     testCellFeatures();
     testOffsets();
+    testMidiOnly();
     testMacros();
     testBusesAndMix();
     testMidiAndPreview();

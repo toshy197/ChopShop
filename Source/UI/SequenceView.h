@@ -33,7 +33,24 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
     float downValue = 0.f;
     float shownHead = -1.f, shownGate = 1.f;   // playhead and Gate macro, as last drawn
 
-    explicit CellGrid (Context& c) : ctx (c) { shownGate = gateMacro(); }
+    explicit CellGrid (Context& c) : ctx (c)
+    {
+        shownGate = gateMacro();
+        setWantsKeyboardFocus (true);
+    }
+
+    // Delete removes the selected cell and selects the one after it, so it can be pressed again.
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (k.getKeyCode() != juce::KeyPress::deleteKey && k.getKeyCode() != juce::KeyPress::backspaceKey) return false;
+        const int i = ctx.selectedCell;
+        if (i < 0 || i >= (int) pattern().cells.size()) return true;
+        ctx.edit ([i] (cs::Project& p) { pat::deleteCell (p, i); });
+        const int n = (int) pattern().cells.size();
+        ctx.selectedCell = n == 0 ? -1 : juce::jmin (i, n - 1);
+        if (ctx.changed) ctx.changed();
+        return true;
+    }
 
     float gateMacro() const { return ctx.proc.apvts.getRawParameterValue (ids::gate)->load(); }
 
@@ -240,6 +257,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        grabKeyboardFocus();
         zone = hit (e.position, active);
         downAt = e.position;
         ctx.beginGesture();
@@ -771,7 +789,7 @@ struct SequenceView : juce::Component
         drawText (g, juce::String (ctx.view.pattern.bars) + (ctx.view.pattern.bars == 1 ? " bar" : " bars"),
                   { half.getX() - 66, 10, 60, 26 }, col::dim, 12.f, juce::Justification::centredRight);
         if (bar.cell() == nullptr)
-            drawText (g, "double-click: cut / add    right-click: lock    drag: move    ctrl-drag: all cells",
+            drawText (g, "double-click: cut / add    right-click: lock    drag: move    ctrl-drag: all cells    Delete: remove the selected cell",
                       { 8, getHeight() - 32, getWidth() - 16, 24 }, col::dim, 11.f);
     }
 

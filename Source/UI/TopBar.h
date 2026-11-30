@@ -93,12 +93,13 @@ struct TopBar : juce::Component
     Context& ctx;
     DragAudioButton drag;
     Btn library { "Sound Lib", {} }, play, randomize { "Randomize", {} }, samples { "Samples", {} },
-        slices { "Slices", {} }, guide;
+        slices { "Slices", {} }, guide, midiOnly { "MIDI only", {} };
     Drag pitch, out;
     std::function<void()> openLibrary, openGuide;
     int shownBpm = -1;
     bool shownOn = false, shownStop = false;
     float shownGain = -1.f;
+    bool shownMidiOnly = false;
 
     explicit TopBar (Context& c) : ctx (c), drag (c)
     {
@@ -110,6 +111,10 @@ struct TopBar : juce::Component
         slices.onClick = [this] { ctx.proc.randomizeSlices(); ctx.sync(); };
         guide.onClick = [this] { if (openGuide) openGuide(); };
         samples.setTooltip ("Replace every loop with another one from your library");
+        midiOnly.isOn = [this] { return ctx.param (ids::midiOnly) > 0.5f; };
+        midiOnly.onClick = [this] { ctx.setParam (ids::midiOnly, ctx.param (ids::midiOnly) > 0.5f ? 0.f : 1.f); };
+        midiOnly.setTooltip ("Only MIDI notes play: the sequence stays silent when the DAW or Play runs. Drag Audio still renders the sequence.");
+        midiOnly.textSize = 11.5f;
         slices.setTooltip ("New slices, same rhythm");
 
         pitch.style = out.style = Drag::Style::knob;
@@ -127,7 +132,7 @@ struct TopBar : juce::Component
         ctx.attach (out, ids::gain);
         out.name = "Out";
 
-        for (auto* comp : std::initializer_list<juce::Component*> { &drag, &library, &play, &randomize, &samples, &slices, &guide, &pitch, &out })
+        for (auto* comp : std::initializer_list<juce::Component*> { &drag, &library, &play, &randomize, &samples, &slices, &guide, &pitch, &out, &midiOnly })
             addAndMakeVisible (comp);
         play.textSize = 15.f;
         tick();
@@ -160,6 +165,7 @@ struct TopBar : juce::Component
             play.repaint();
         }
         if (const float gain = ctx.param (ids::gain); gain != shownGain) { shownGain = gain; out.repaint(); }
+        if (const bool m = ctx.param (ids::midiOnly) > 0.5f; m != shownMidiOnly) { shownMidiOnly = m; midiOnly.repaint(); }
     }
 
     juce::Rectangle<int> bpmArea() const { return { getWidth() / 2 - 60, 74, 120, 16 }; }
@@ -180,6 +186,7 @@ struct TopBar : juce::Component
         randomize.setBounds (mid + 76, 8, 148, 30);
         samples.setBounds (mid - 176, 48, 108, 24);
         slices.setBounds (mid + 68, 48, 108, 24);
+        midiOnly.setBounds (mid + 68, 77, 108, 20);
         guide.setBounds (getWidth() - 186, 12, 170, 30);
         pitch.setBounds (getWidth() - 160, 48, 76, 66);
         out.setBounds (getWidth() - 84, 48, 76, 66);

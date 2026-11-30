@@ -333,15 +333,78 @@ struct LoopPanel : juce::Component
 };
 
 //==============================================================================
-// The loop's waveform with its slices. Click plays a slice, double-click adds or removes a
-// marker, the end handles set the range (applied with "Apply Slicing").
+// The loop's waveform with its slices. Click plays and selects a slice, whose start can then be
+// typed in or its marker removed with Delete. Double-click adds or removes a marker. The end
+// handles set the range (applied with "Apply Slicing").
 struct WaveStrip : juce::Component
 {
     Context& ctx;
     LoopPanel& panel;
     int dragging = 0;                // 1 = range start, 2 = range end
+    int selected = -1;               // selected slice
+    uint64_t shownId = 0;            // the audio the selection belongs to
+    juce::TextEditor startBox;
 
-    WaveStrip (Context& c, LoopPanel& p) : ctx (c), panel (p) {}
+    WaveStrip (Context& c, LoopPanel& p) : ctx (c), panel (p)
+    {
+        setWantsKeyboardFocus (true);
+        startBox.setJustification (juce::Justification::centred);
+        startBox.setTooltip ("Where the selected slice starts, in seconds (or type ms). Enter applies.");
+        startBox.onReturnKey = [this] { applyStart(); };
+        startBox.onEscapeKey = [this] { showStart(); };
+        startBox.onFocusLost = [this] { showStart(); };
+        addChildComponent (startBox);
+    }
+
+    void refresh()
+    {
+        const auto& l = panel.loop();
+        if (l.id != shownId) { shownId = l.id; selected = -1; }   // another loop, or new audio
+        showStart();
+        repaint();
+    }
+
+    void select (int slice)
+    {
+        selected = slice;
+        showStart();
+        repaint();
+    }
+
+    void showStart()
+    {
+        const auto& l = panel.loop();
+        if (! l.loaded() || selected >= (int) l.starts.size()) selected = -1;
+        startBox.setVisible (selected >= 0);
+        if (selected >= 0)
+            startBox.setText (juce::String (l.starts[(size_t) selected] / l.source->sampleRate, 3), juce::dontSendNotification);
+    }
+
+    void applyStart()
+    {
+        const auto& l = panel.loop();
+        if (selected < 0 || ! l.loaded()) return;
+        const auto text = startBox.getText().trim().toLowerCase().replaceCharacter (',', '.');
+        const double seconds = text.retainCharacters ("0123456789.").getDoubleValue() * (text.endsWith ("ms") ? 0.001 : 1.0);
+        ctx.proc.shared.moveMarker (ctx.selectedLoop, selected, juce::roundToInt (seconds * l.source->sampleRate));
+        ctx.sync();
+        showStart();
+    }
+
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (k.getKeyCode() != juce::KeyPress::deleteKey && k.getKeyCode() != juce::KeyPress::backspaceKey) return false;
+        if (selected >= 1)          // the first slice starts the range: it has no marker to remove
+        {
+            const int index = selected;
+            ctx.proc.shared.removeMarker (ctx.selectedLoop, index);
+            ctx.sync();
+            select (index - 1);
+        }
+        return true;
+    }
+
+    void resized() override { startBox.setBounds (534, 4, 80, 22); }
 
     juce::Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (16.f, 8.f).withTrimmedTop (22.f); }
 
@@ -380,8 +443,14 @@ struct WaveStrip : juce::Component
         const auto a = area();
         drawText (g, l.name + "   " + juce::String ((int) l.starts.size()) + " slices   " + juce::String (panel.length(), 2) + " s",
                   { 16, 6, 400, 18 }, col::text, 12.f, juce::Justification::centredLeft);
-        drawText (g, "click: play    double-click: add / remove marker", { getWidth() - 416, 6, 400, 18 }, col::dim, 11.f,
-                  juce::Justification::centredRight);
+        drawText (g, "click: play / select    double-click: add / remove marker    Delete: remove the selected marker",
+                  { getWidth() - 576, 6, 560, 18 }, col::dim, 11.f, juce::Justification::centredRight);
+        if (selected >= 0)
+        {
+            drawText (g, "Slice " + juce::String (selected + 1) + " starts at", { 410, 6, 120, 18 }, col::text, 12.f,
+                      juce::Justification::centredRight);
+            drawText (g, "s", { 618, 6, 12, 18 }, col::dim, 12.f, juce::Justification::centredLeft);
+        }
 
         box (g, a.toNearestInt(), col::space);
         const int n = (int) l.starts.size();
@@ -395,6 +464,15 @@ struct WaveStrip : juce::Component
             juce::Path flag;
             flag.addTriangle (xOf (from), a.getY(), xOf (from) + 7.f, a.getY(), xOf (from), a.getY() + 7.f);
             g.fillPath (flag);
+        }
+        if (selected >= 0 && selected < n)
+        {
+            const int from = l.starts[(size_t) selected], to = selected + 1 < n ? l.starts[(size_t) selected + 1] : l.end;
+            const juce::Rectangle<float> r (xOf (from), a.getY(), juce::jmax (2.f, xOf (to) - xOf (from)), a.getHeight());
+            g.setColour (col::accent.withAlpha (0.14f));
+            g.fillRect (r);
+            g.setColour (col::accent);
+            g.drawRect (r, 1.5f);
         }
         for (bool start : { true, false })
         {
@@ -412,7 +490,11 @@ struct WaveStrip : juce::Component
         if (std::abs (e.position.x - rangeX (true) - 6.f) < 9.f && std::abs (e.position.y - area().getCentreY()) < 16.f) dragging = 1;
         else if (std::abs (e.position.x - rangeX (false) + 6.f) < 9.f && std::abs (e.position.y - area().getCentreY()) < 16.f) dragging = 2;
         else if (const int s = sliceAt (e.position.x); s >= 0 && e.getNumberOfClicks() == 1)
+        {
+            grabKeyboardFocus();
+            select (s);
             ctx.proc.engine.player.preview ({ ctx.selectedLoop, s });
+        }
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {

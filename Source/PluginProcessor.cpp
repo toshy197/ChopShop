@@ -55,6 +55,7 @@ AudioProcessorValueTreeState::ParameterLayout ChopShopProcessor::createLayout()
                 std::make_unique<AudioParameterFloat> (pid (ids::gain), "Output", NormalisableRange<float> (-48.f, 12.f, 0.1f), 0.f,
                                                        AudioParameterFloatAttributes().withLabel ("dB")),
                 std::make_unique<AudioParameterBool> (pid (ids::play), "Play", false),
+                std::make_unique<AudioParameterBool> (pid (ids::midiOnly), "MIDI Only", false),
                 std::make_unique<AudioParameterFloat> (pid (ids::bpm), "Internal BPM", NormalisableRange<float> (40.f, 240.f, 0.1f), 130.f));
     return layout;
 }
@@ -72,6 +73,7 @@ cs::Macros ChopShopProcessor::macros() const
     m.scale = roundToInt (value (ids::scale));
     m.bipolar = value (ids::bipolar) >= 0.5f;
     m.notes = roundToInt (value (ids::notes));
+    m.sequence = value (ids::midiOnly) < 0.5f;
     m.outGainDb = value (ids::gain);
     return m;
 }
@@ -263,7 +265,9 @@ File ChopShopProcessor::bounceToTempFile (int laps)
     if (p.loadedCount() == 0 || p.pattern.cells.empty()) return {};
 
     const double sr = jmax (8000.0, sampleRate);
-    const auto audio = cs::renderMix (p, macros(), sr, bpm, laps, 2.0);
+    auto m = macros();
+    m.sequence = true;               // the bounce is of the sequence, whatever MIDI only says
+    const auto audio = cs::renderMix (p, m, sr, bpm, laps, 2.0);
 
     String name = "loop";
     for (auto& l : p.loops)

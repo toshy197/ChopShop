@@ -475,12 +475,13 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
         const double from = wasPlaying && std::abs (t.ppq - expectedPpq) < 4.0 * pps ? expectedPpq : t.ppq;
         expectedPpq = from + n * pps;
 
-        scheduleSequencer (pr, m, from, pps, n);
+        if (m.sequence)
+            scheduleSequencer (pr, m, from, pps, n);
         scheduleGuide (pr, from, pps, n);
 
         const double lap = pr.pattern.totalSteps() * pr.pattern.ppqPerStep();
         double within = std::fmod (juce::jmax (0.0, from), lap);
-        playhead = (float) (within / pr.pattern.ppqPerStep());
+        playhead = m.sequence ? (float) (within / pr.pattern.ppqPerStep()) : -1.f;
     }
     else
     {
