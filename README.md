@@ -87,6 +87,7 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 | Sequence | double-click | cut a cell or add one; on a handle, reset it |
 | Sequence | right-click | lock or unlock a cell (also an empty gap) |
 | Sequence | drag a cell onto another | swap their contents |
+| Sequence | click a cell | hear it with its own pitch and gain |
 | Sequence | Ctrl + drag a handle or value | apply the change to every cell |
 | Any value | double-click / Shift + drag | reset / fine adjustment |
 
@@ -141,7 +142,7 @@ These choices are not documented anywhere else and may differ from what you expe
 - A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
 - AU, CLAP, an installer, and macOS signing and notarisation.
 
-## Verification status (2026-11-30, v0.5.0)
+## Verification status (2026-11-30, v0.5.1)
 
 | Check | Result |
 |---|---|

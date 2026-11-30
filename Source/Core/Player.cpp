@@ -129,10 +129,12 @@ void Player::reset()
     voicesActive = 0;
 }
 
-void Player::preview (SliceRef ref) noexcept
+void Player::preview (SliceRef ref, float semis, float gainDb) noexcept
 {
-    if (ref.loop >= 0)
-        previewRequest = 1 + ref.loop + kMaxLoops * (juce::jmax (-1, ref.slice) + 1);
+    if (ref.loop < 0) return;
+    previewSemis = semis;
+    previewGain = juce::Decibels::decibelsToGain (gainDb, -60.f);
+    previewRequest = 1 + ref.loop + kMaxLoops * (juce::jmax (-1, ref.slice) + 1);
 }
 
 void Player::stopPreview() noexcept { previewRequest = kStopPreview; }
@@ -421,6 +423,8 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
             Event e;
             e.kind = EventKind::previewStart;
             e.ref = { (request - 1) % kMaxLoops, (request - 1) / kMaxLoops - 1 };
+            e.semis = previewSemis.load();
+            e.gain = previewGain.load();
             if (pr.loops[(size_t) e.ref.loop].loaded())
                 push (e);
         }

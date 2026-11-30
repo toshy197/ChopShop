@@ -365,8 +365,43 @@ static void testInOrderIsSeamless()
         }
 }
 
+// A cell's pitch is heard in the bounce, on the time-stretched audio too.
+static void testCellPitchIsHeard()
+{
+    auto tone = makeChord ({ 57 }, 2.0);                 // A3, 220 Hz
+    for (const double host : { 120.0, 100.0 })           // the loop's own tempo, and stretched
+    {
+        SharedProject sp;
+        sp.setLoop (0, "tone", tone, 120.0, 9);
+        auto settings = sp.snapshot().loops[0].slicing;
+        settings.mode = SliceMode::Fixed;
+        settings.fixedCount = 4;
+        sp.reslice (0, settings);
+        sp.edit ([] (Project& p) { patterns::layOutInOrder (p, 0); p.pattern.cells[1].pitch = 12; });
+        StretchWorker worker (sp);
+        worker.update (host);
+        const auto pr = sp.snapshot();
+        const auto out = renderMix (pr, {}, kTestSr, host, 1, 0.0);
+
+        // count rising zero crossings over 0.1 s inside the first two cells
+        const double beat = 60.0 / host * kTestSr;
+        auto hz = [&] (double startBeat)
+        {
+            const int a = (int) (startBeat * beat + 0.1 * beat), b = a + (int) (0.1 * kTestSr);
+            int n = 0;
+            for (int i = a + 1; i < b; ++i)
+                if (out.getSample (0, i - 1) < 0.f && out.getSample (0, i) >= 0.f) ++n;
+            return n * 10.0;
+        };
+        const double plain = hz (0.0), raised = hz (1.0);    // four slices of one beat each
+        std::printf ("cell pitch at %.0f bpm: cell 1 %.0f Hz, cell 2 (+12 st) %.0f Hz\n", host, plain, raised);
+        CHECK (std::abs (plain - 220.0) < 20.0 && std::abs (raised - 440.0) < 30.0, "a cell's pitch is heard in the sequence");
+    }
+}
+
 int main()
 {
+    testCellPitchIsHeard();
     testInOrderIsSeamless();
     testEveryMode();
     testEngine();

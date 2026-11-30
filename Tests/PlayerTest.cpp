@@ -389,6 +389,10 @@ static void testMidiAndPreview()
     p.preview ({ 0, 3 });
     o = run (pr, {}, 4096, 512, false, {}, &p);
     CHECK (near (o.at (300), 0.4f) && o.hitsMaster == 0, "preview a slice");
+    p.preview ({ 0, 3 }, 12.f, -6.0206f);            // a cell's pitch and gain: twice as fast, half as loud
+    o = run (pr, {}, 20000, 512, false, {}, &p);
+    CHECK (near (o.at (300), 0.2f) && near (o.at (kSlice / 2 - 300), 0.2f) && o.at (kSlice / 2 + 300) == 0.f,
+           "preview with a cell's pitch and gain");
     p.preview ({ 0, -1 });
     o = run (pr, {}, 3 * kSlice, 512, false, {}, &p);
     CHECK (near (o.at (2 * kSlice + 300), 0.3f), "preview the whole loop");
