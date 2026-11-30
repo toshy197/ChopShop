@@ -100,7 +100,9 @@ struct Pattern
     int beatUnit = 4;
     int division = 16;            // grid step note value: 4, 8, 16, 32
     float swing = 0.0f;           // 0..1
-    std::vector<Cell> cells;      // sorted by start, never overlapping
+    bool lengthLocked = false;    // randomise keeps `bars`
+    int preset = -1;              // last applied preset, -1 = custom
+    std::vector<Cell> cells;     // sorted by start, never overlapping
     std::vector<SliceRef> pids;   // abstract slice id -> concrete slice
 
     int stepsPerBar() const noexcept { return juce::jmax (1, beatsPerBar * division / juce::jmax (1, beatUnit)); }

@@ -1,0 +1,71 @@
+#pragma once
+
+#include "Types.h"
+
+// Pattern editing. Plain functions on a Project; SharedProject::edit() makes them thread-safe
+// and undoable. Locked cells are never changed by randomise or clear operations.
+namespace cs::patterns
+{
+constexpr int kRhythmPresets = 13;
+constexpr int kSlicePatterns = 13;
+constexpr int kPresets = kRhythmPresets + kSlicePatterns;   // rhythm presets first
+
+juce::String presetName (int preset);
+
+// The preset's hits tiled over `bars` of the pattern, with pid = abstract slice number.
+std::vector<Cell> presetCells (int preset, const Pattern& shape);
+
+void applyPreset (Project&, int preset, juce::Random&);      // new rhythm and new slices
+void randomizeAll (Project&, juce::Random&);                 // preset + slices + maybe modifiers
+void randomizeSlices (Project&, juce::Random&);              // keeps rhythm and repetition structure
+
+void randomizeFades (Project&, juce::Random&, bool allowIn, bool allowOut);
+void randomizeGates (Project&, juce::Random&);
+void randomizeRepeats (Project&, juce::Random&);
+void randomizePitch (Project&, juce::Random&, int scale, int rangeSemis, bool bipolar);
+void randomizeBusFx (Project&, juce::Random&);
+void clearFades (Project&);
+void clearGates (Project&);
+void clearRepeats (Project&);
+void clearPitch (Project&);
+void clearBusFx (Project&);
+void clearModifiers (Project&);                              // all of the above, plus gain
+void clearSequence (Project&);                               // removes every cell, locked too
+
+// scales
+constexpr int kScales = 8;
+juce::String scaleName (int scale);
+// Maps r01 (0..1) onto a scale note within +-rangeSemis (0..range when unipolar).
+int pickPitch (int scale, int rangeSemis, bool bipolar, float r01);
+
+// slices
+bool refExists (const Project&, SliceRef);
+SliceRef randomRef (const Project&, juce::Random&);          // invalid if nothing is loaded
+SliceRef refOf (const Project&, const Cell&);
+
+// cell editing; cell indices refer to Pattern::cells, which stays sorted
+int cellAt (const Pattern&, int step);                       // -1 if empty
+int addCell (Project&, int step, juce::Random&);             // empty space -> new cell; inside a cell -> split
+void deleteCell (Project&, int cell);
+void setCellSlice (Project&, int cell, SliceRef);
+void shuffleCell (Project&, int cell, juce::Random&);
+void resizeCell (Project&, int cell, int newStart, int newLength);   // clamped to the neighbours
+void swapCells (Project&, int a, int b);                     // contents move, positions stay
+void copyToNext (Project&, int cell);
+void toggleLock (Project&, int step);                        // on empty space: locks the gap
+
+// sequence shape
+void setBars (Project&, int bars);                           // grows by tiling, shrinks by clipping
+void changeDivision (Project&, int division);
+void setTimeSignature (Project&, int beats, int unit);
+void shiftGrid (Project&, int steps);                        // rotate the sequence
+
+// keyboard
+void assignDefaultKeys (Project&);
+void randomizeKeys (Project&, juce::Random&);
+
+// Re-establishes the invariants: sorted, no overlap, inside the pattern, <= kMaxCells, pids compacted.
+void sanitize (Pattern&);
+// Points refs at slices that no longer exist back at something that does.
+void repairRefs (Project&);
+}

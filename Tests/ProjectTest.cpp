@@ -1,0 +1,332 @@
+// Project state, undo and pattern editing tests. Headless.
+#include "TestUtil.h"
+#include "Core/Patterns.h"
+#include "Core/Project.h"
+#include "Core/Slicer.h"
+
+using namespace cs;
+namespace pat = cs::patterns;
+
+static bool wellFormed (const Project& pr)
+{
+    const auto& p = pr.pattern;
+    int end = 0;
+    for (auto& c : p.cells)
+    {
+        if (c.start < end || c.length < 1 || c.endStep() > p.totalSteps()) return false;
+        if (c.pid >= (int) p.pids.size()) return false;
+        if (c.pid >= 0 && pr.loadedCount() > 0 && ! pat::refExists (pr, p.pids[(size_t) c.pid])) return false;
+        end = c.endStep();
+    }
+    return (int) p.cells.size() <= kMaxCells;
+}
+
+static void load (SharedProject& sp, int slot, int hits = 8)
+{
+    sp.setLoop (slot, "loop" + juce::String (slot), makeHits (hits));
+}
+
+static void testLoading()
+{
+    SharedProject sp;
+    CHECK (sp.project.chains[0].slots[0].type == FxType::Delay, "default: delay on bus 1");
+    CHECK (sp.project.chains[1].slots[0].type == FxType::Reverb, "default: reverb on bus 2");
+
+    load (sp, 0);
+    CHECK (sp.project.loops[0].loaded() && sp.project.loops[0].starts.size() == 8, "load: sliced");
+    CHECK (std::abs (sp.project.loops[0].tempo - 120.0) < 0.01, "load: tempo detected");
+    CHECK (! sp.project.pattern.cells.empty() && wellFormed (sp.project), "load: first loop makes a sequence");
+    CHECK (sp.project.keyMap[0] == (SliceRef { 0, 0 }) && sp.project.keyMap[7] == (SliceRef { 0, 7 })
+           && ! sp.project.keyMap[8].valid(), "load: default keys");
+
+    SharedProject again;
+    load (again, 0);
+    CHECK (again.project.pattern.cells.size() == sp.project.pattern.cells.size(), "load: first sequence is repeatable");
+
+    const auto cells = sp.project.pattern.cells.size();
+    load (sp, 1, 4);
+    CHECK (sp.project.pattern.cells.size() == cells, "add loop: sequence kept");
+    sp.edit ([] (Project& p) { p.chains[2].slots[0].type = FxType::Filter; });
+    sp.setLoop (0, "other", makeHits (4));
+    CHECK (sp.project.pattern.cells.size() == cells && wellFormed (sp.project), "replace: sequence kept, refs valid");
+    CHECK (sp.project.chains[2].slots[0].type == FxType::Filter, "replace: effects kept");
+
+    sp.removeLoop (0);
+    CHECK (! sp.project.loops[0].loaded() && wellFormed (sp.project), "remove: refs move to the other loop");
+}
+
+static void testKeyMatching()
+{
+    SharedProject sp;
+    sp.setLoop (0, "a", makeHits(), 120.0, 2);     // D
+    sp.setLoop (1, "b", makeHits(), 128.0, 11);    // B
+    CHECK (masterKey (sp.project) == 2, "key: first loop is master");
+    CHECK (totalSemitones (sp.project, 0) == 0.f, "key: master unshifted");
+    CHECK (totalSemitones (sp.project, 1) == 3.f, "key: second loop matched");
+    sp.edit ([] (Project& p) { p.globalPitch = -2; p.loops[1].pitch = 1; });
+    CHECK (totalSemitones (sp.project, 1) == 2.f, "key: global and loop pitch add up");
+}
+
+static void testRandomise()
+{
+    SharedProject sp;
+    load (sp, 0);
+    load (sp, 1);
+    juce::Random rng (3);
+    bool ok = true, sawBoth = false;
+    for (int i = 0; i < 300; ++i)
+    {
+        sp.edit ([&] (Project& p) { pat::randomizeAll (p, rng); });
+        ok = ok && wellFormed (sp.project);
+        bool a = false, b = false;
+        for (auto& r : sp.project.pattern.pids) { a = a || r.loop == 0; b = b || r.loop == 1; }
+        sawBoth = sawBoth || (a && b);
+    }
+    CHECK (ok, "randomize all: always well formed");
+    CHECK (sawBoth, "randomize all: uses several loops");
+
+    // locked cells and locked gaps survive
+    sp.edit ([&] (Project& p)
+    {
+        p.pattern.bars = 1;
+        pat::applyPreset (p, 1, rng);          // eighths
+        pat::deleteCell (p, 7);
+        pat::toggleLock (p, 14);               // lock the empty space
+        pat::toggleLock (p, 0);
+    });
+    const auto lockedCell = sp.project.pattern.cells.front();
+    const auto lockedRef = pat::refOf (sp.project, lockedCell);
+    for (int i = 0; i < 100; ++i)
+    {
+        sp.edit ([&] (Project& p)
+        {
+            pat::randomizeAll (p, rng);
+            pat::randomizeSlices (p, rng);
+            pat::randomizeRepeats (p, rng);
+            pat::randomizePitch (p, rng, 0, 12, true);
+        });
+        const auto& cells = sp.project.pattern.cells;
+        ok = ok && wellFormed (sp.project) && ! cells.empty() && cells.front().locked && cells.front().start == 0
+             && cells.front().length == lockedCell.length && cells.front().repeats == lockedCell.repeats
+             && cells.front().pitch == lockedCell.pitch && pat::refOf (sp.project, cells.front()) == lockedRef;
+        const int gap = pat::cellAt (sp.project.pattern, 14);
+        ok = ok && gap >= 0 && sp.project.pattern.cells[(size_t) gap].pid < 0;
+    }
+    CHECK (ok, "lock: cell and empty gap survive randomise");
+}
+
+static void testSliceStructure()
+{
+    SharedProject sp;
+    sp.setLoop (0, "a", makeHits (32, 8.0));
+    juce::Random rng (5);
+    const int preset = pat::kRhythmPresets;   // first slice pattern
+    CHECK (pat::presetName (preset) == "1 1 2 3 3 2", "slice pattern: name");
+    sp.edit ([&] (Project& p) { p.pattern.bars = 1; pat::clearSequence (p); pat::applyPreset (p, preset, rng); });
+
+    auto shape = [&]
+    {
+        juce::String s;
+        std::vector<SliceRef> seen;
+        for (auto& c : sp.project.pattern.cells)
+        {
+            const auto r = pat::refOf (sp.project, c);
+            auto it = std::find (seen.begin(), seen.end(), r);
+            if (it == seen.end()) { seen.push_back (r); it = seen.end() - 1; }
+            s << (int) (it - seen.begin()) + 1;
+        }
+        return s;
+    };
+    CHECK (shape() == "112332", "slice pattern: structure applied");
+    sp.edit ([&] (Project& p) { pat::randomizeSlices (p, rng); });
+    CHECK (shape() == "112332", "slices button keeps the structure");
+
+    const auto& cells = sp.project.pattern.cells;
+    SliceRef unused { 0, 0 };
+    while (std::any_of (cells.begin(), cells.end(), [&] (const Cell& c) { return pat::refOf (sp.project, c) == unused; }))
+        ++unused.slice;
+    sp.edit ([&] (Project& p) { pat::setCellSlice (p, 5, unused); });
+    CHECK (shape() == "112334", "editing a cell makes a new pattern");
+    sp.edit ([&] (Project& p) { pat::randomizeSlices (p, rng); });
+    CHECK (shape() == "112334", "the new pattern is remembered");
+
+    const auto ref = pat::refOf (sp.project, sp.project.pattern.cells[0]);
+    sp.edit ([&] (Project& p) { pat::setCellSlice (p, 4, ref); });
+    sp.edit ([&] (Project& p) { pat::randomizeSlices (p, rng); });
+    CHECK (shape() == "112314", "cells given the same slice stay linked");
+}
+
+static void testCellOps()
+{
+    SharedProject sp;
+    load (sp, 0);
+    juce::Random rng (9);
+    auto reset = [&] { sp.edit ([&] (Project& p) { p.pattern.bars = 1; pat::clearSequence (p); pat::applyPreset (p, 0, rng); }); };
+    auto& p = sp.project.pattern;
+
+    reset();
+    CHECK (p.cells.size() == 4 && p.totalSteps() == 16, "quarters");
+    sp.edit ([&] (Project& pr) { pat::addCell (pr, 2, rng); });
+    CHECK (p.cells.size() == 5 && p.cells[0].length == 2 && p.cells[1].start == 2 && p.cells[1].length == 2, "split");
+    sp.edit ([] (Project& pr) { pat::deleteCell (pr, 1); });
+    CHECK (p.cells.size() == 4 && pat::cellAt (p, 2) < 0, "delete leaves a gap");
+    sp.edit ([&] (Project& pr) { pat::addCell (pr, 2, rng); });
+    CHECK (pat::cellAt (p, 3) >= 0 && wellFormed (sp.project), "add into a gap");
+
+    reset();
+    sp.edit ([] (Project& pr) { pat::resizeCell (pr, 0, 0, 100); });
+    CHECK (p.cells[0].length == 4, "resize stops at the neighbour");
+    sp.edit ([] (Project& pr) { pr.pattern.cells[0].repeats = 3; pat::swapCells (pr, 0, 1); });
+    CHECK (p.cells[1].repeats == 3 && p.cells[0].repeats == 1 && p.cells[0].start == 0, "swap moves contents");
+    sp.edit ([] (Project& pr) { pat::copyToNext (pr, 1); });
+    CHECK (p.cells[2].repeats == 3 && p.cells[2].pid == p.cells[1].pid, "copy to next");
+
+    reset();
+    sp.edit ([] (Project& pr) { pat::setBars (pr, 2); });
+    CHECK (p.cells.size() == 8 && p.totalSteps() == 32 && p.cells[4].pid == p.cells[0].pid, "two bars tiles");
+    sp.edit ([] (Project& pr) { pat::setBars (pr, 1); });
+    CHECK (p.cells.size() == 4, "one bar clips");
+    sp.edit ([] (Project& pr) { pat::changeDivision (pr, 32); });
+    CHECK (p.totalSteps() == 32 && p.cells[1].start == 8 && p.cells[1].length == 8, "division 1/32 keeps time");
+    sp.edit ([] (Project& pr) { pat::changeDivision (pr, 16); pat::shiftGrid (pr, 2); });
+    CHECK (p.cells.size() == 5 && p.cells[0].start == 0 && p.cells[0].length == 2 && wellFormed (sp.project), "shift wraps");
+    sp.edit ([] (Project& pr) { pat::setTimeSignature (pr, 3, 4); });
+    CHECK (p.totalSteps() == 12 && wellFormed (sp.project), "3/4");
+
+    reset();
+    sp.edit ([&] (Project& pr) { pat::randomizeFades (pr, rng, false, true); });
+    bool onlyOut = true, someOut = false;
+    for (int i = 0; i < 20 && ! someOut; ++i)
+    {
+        sp.edit ([&] (Project& pr) { pat::randomizeFades (pr, rng, false, true); });
+        for (auto& c : p.cells) { onlyOut = onlyOut && c.fadeIn == 0.f; someOut = someOut || c.fadeOut > 0.f; }
+    }
+    CHECK (onlyOut && someOut, "fade-out only");
+    sp.edit ([] (Project& pr) { pat::clearSequence (pr); });
+    CHECK (p.cells.empty() && p.pids.empty(), "clear sequence");
+
+    bool inScale = true;
+    for (int i = 0; i <= 100; ++i)
+    {
+        const int v = pat::pickPitch (1, 12, false, (float) i / 100.f);
+        inScale = inScale && (v == 0 || v == 12);
+        const int f = pat::pickPitch (2, 12, true, (float) i / 100.f);
+        inScale = inScale && (f == -12 || f == -5 || f == 0 || f == 7 || f == 12);
+    }
+    CHECK (inScale, "scales: octaves and fifths");
+}
+
+static void testMarkersAndUndo()
+{
+    SharedProject sp;
+    load (sp, 0);
+    const auto before = sp.project.loops[0].starts;
+    const SliceRef keyed = sp.project.keyMap[5];
+    sp.addMarker (0, before[2] + 2000);
+    CHECK (sp.project.loops[0].starts.size() == before.size() + 1, "marker added");
+    CHECK (sp.project.keyMap[5] == (SliceRef { 0, keyed.slice + 1 }), "marker: refs follow the audio");
+    sp.removeMarker (0, 3);
+    CHECK (sp.project.loops[0].starts == before && sp.project.keyMap[5] == keyed, "marker removed");
+
+    SliceSettings s;
+    s.mode = SliceMode::Fixed;
+    s.fixedCount = 2;
+    sp.reslice (0, s);
+    CHECK (sp.project.loops[0].starts.size() == 2 && wellFormed (sp.project), "reslice keeps refs valid");
+    CHECK (sp.undo() && sp.project.loops[0].starts == before, "undo reslice");
+    CHECK (sp.redo() && sp.project.loops[0].starts.size() == 2, "redo reslice");
+
+    for (int i = 0; i < SharedProject::kUndoDepth + 20; ++i)
+        sp.edit ([i] (Project& p) { p.globalPitch = i % 12; });
+    int steps = 0;
+    while (sp.undo()) ++steps;
+    CHECK (steps == SharedProject::kUndoDepth, "undo depth is 60");
+
+    sp.clearAll();
+    CHECK (sp.project.loadedCount() == 0 && sp.project.pattern.cells.empty(), "clear all");
+}
+
+static void testProcessed()
+{
+    SharedProject sp;
+    load (sp, 0);
+    const auto id = sp.project.loops[0].id;
+    auto buf = makeHits();
+    sp.installProcessed (0, id + 1, buf, sp.project.loops[0].starts, buf->length(), 140.0, 0.f);
+    CHECK (sp.project.loops[0].processed == nullptr, "processed: stale loop id ignored");
+    sp.installProcessed (0, id, buf, { 0 }, buf->length(), 140.0, 0.f);
+    CHECK (sp.project.loops[0].processed == nullptr, "processed: stale slicing ignored");
+    const bool couldUndo = sp.canUndo();
+    sp.installProcessed (0, id, buf, sp.project.loops[0].starts, buf->length(), 140.0, 1.f);
+    CHECK (sp.project.loops[0].processed != nullptr && sp.canUndo() == couldUndo, "processed: installed, not undoable");
+    sp.edit ([] (Project& p) { p.globalPitch = 1; });
+    sp.undo();
+    CHECK (sp.project.loops[0].processed != nullptr, "processed: survives undo of an unrelated edit");
+
+    std::weak_ptr<const Sample> watch = sp.project.loops[0].processed;
+    buf.reset();
+    sp.clearAll();
+    CHECK (! watch.expired(), "garbage: replaced buffer is parked, not freed by the swap");
+    sp.collectGarbage();
+    CHECK (watch.expired(), "garbage: collected");
+}
+
+static void testState()
+{
+    SharedProject a;
+    load (a, 0);
+    load (a, 2, 4);
+    juce::Random rng (11);
+    a.edit ([&] (Project& p)
+    {
+        pat::randomizeAll (p, rng);
+        pat::randomizeFades (p, rng, true, true);
+        pat::randomizeBusFx (p, rng);
+        pat::toggleLock (p, p.pattern.cells[0].start);
+        p.pattern.swing = 0.25f;
+        p.globalPitch = 3;
+        p.guide = { GuideType::Dubstep, -6.f, 0.5f };
+        p.chains[2].slots[3].type = FxType::Shaper;
+        p.chains[2].slots[3].points = { { 0.f, 1.f }, { 0.5f, 0.25f }, { 1.f, 1.f } };
+        p.chains[1].level = 0.5f;
+        p.loops[2].gainDb = -3.f;
+        p.loops[2].solo = true;
+    });
+
+    juce::MemoryOutputStream out;
+    a.toValueTree().writeToStream (out);
+    const auto tree = juce::ValueTree::readFromData (out.getData(), out.getDataSize());
+
+    SharedProject b;
+    CHECK (b.fromValueTree (tree), "state: loads");
+    const auto ta = a.toValueTree(), tb = b.toValueTree();
+    CHECK (tb.isEquivalentTo (ta), "state: round trip is exact");
+    SharedProject c;
+    c.fromValueTree (tb);
+    CHECK (c.toValueTree().isEquivalentTo (ta), "state: stable over a second cycle");
+    CHECK (b.project.loops[2].loaded() && ! b.project.loops[1].loaded(), "state: slots kept");
+    CHECK (b.project.chains[2].slots[3].points.size() == 3, "state: shaper points");
+    CHECK (b.project.guide.type == GuideType::Dubstep && wellFormed (b.project), "state: guide and pattern");
+
+    const auto& x = a.project.loops[0].source->audio;
+    const auto& y = b.project.loops[0].source->audio;
+    float worst = 0.f;
+    for (int i = 0; i < x.getNumSamples(); ++i)
+        worst = juce::jmax (worst, std::abs (juce::jlimit (-1.f, 1.f, x.getSample (0, i)) - y.getSample (0, i)));
+    CHECK (y.getNumSamples() == x.getNumSamples() && worst < 1.0e-5f, "state: 24-bit audio");
+
+    CHECK (! b.fromValueTree (juce::ValueTree ("JUNK")), "state: rejects other trees");
+}
+
+int main()
+{
+    testLoading();
+    testKeyMatching();
+    testRandomise();
+    testSliceStructure();
+    testCellOps();
+    testMarkersAndUndo();
+    testProcessed();
+    testState();
+    return testResult();
+}
