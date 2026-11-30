@@ -6,7 +6,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # static CRT: the plugin loads on machines without the VC++ redistributable
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-option(CHOPSHOP_BUILD_PLUGIN "Build the VST3 / Standalone targets" ON)
+# OFF while the processor and editor are being rewritten (plan step 6 turns it back on)
+option(CHOPSHOP_BUILD_PLUGIN "Build the VST3 / Standalone targets" OFF)
 option(CHOPSHOP_BUILD_TESTS  "Build the headless tests" ON)
 set(JUCE_DIR "" CACHE PATH "Existing JUCE 8 checkout. Empty = fetch from GitHub.")
 
@@ -24,9 +25,7 @@ endif()
 add_library(ChopShopCore INTERFACE)
 target_sources(ChopShopCore INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Slicer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Engine.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Model.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Render.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Stretch.cpp)
 target_include_directories(ChopShopCore INTERFACE Source third_party third_party/signalsmith-stretch)
 target_compile_definitions(ChopShopCore INTERFACE
     JUCE_USE_CURL=0

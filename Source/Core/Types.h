@@ -3,86 +3,166 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
 namespace cs
 {
-constexpr int kMaxSlices = 64;
-constexpr int kMaxSteps = 64;
-constexpr int kRootNote = 36;   // C1 plays slice 1, C#1 slice 2, ...
+constexpr int kMaxLoops  = 4;
+constexpr int kMaxCells  = 256;
+constexpr int kMaxSlices = 288;
+constexpr int kFxSlots   = 4;
+constexpr int kChains    = 3;    // bus 1, bus 2, master
+constexpr int kKeys      = 48;   // C1..B4
+constexpr int kRootNote  = 36;   // C1
+constexpr int kFxParams  = 8;
+constexpr int kMinSliceSamples = 256;
 
 struct Sample
 {
     juce::AudioBuffer<float> audio;   // always 2 channels
     double sampleRate = 44100.0;
-    juce::String name;
-    double bpm = 120.0;               // estimated at load time
 
     int length() const noexcept { return audio.getNumSamples(); }
 };
 
-struct SliceInfo
+using SamplePtr = std::shared_ptr<const Sample>;
+
+enum class SliceMode { Transient = 0, Rms, Fixed, Grid, OneShot };
+
+struct SliceSettings
 {
-    int start = 0;
-    float pitch = 0.f;   // semitones
-    int ratchet = 1;     // 1..4 hits per step
-    bool fade = false;   // fade the slice out over its played length
-    int bus = 0;         // 0 dry, 1 bus A, 2 bus B
+    SliceMode mode = SliceMode::Transient;
+    float sensitivity = 0.5f;     // Transient / Rms: higher = more slices
+    int minGap = 0;               // Transient only: 0 off, 1 = 1/32, 2 = 1/16, 3 = 1/8, 4 = 1/4
+    double rangeStart = 0.0;      // seconds
+    double rangeEnd = 0.0;        // seconds, 0 = end of file
+    float declickMs = 3.0f;
+    int fixedCount = 16;
+    int gridDiv = 8;              // note value: 4, 8, 16, 32
+    double gridBpm = 0.0;         // 0 = the loop's tempo
 };
 
-struct Step
+struct Loop
 {
-    int slice = -1;      // -1 = rest
-    bool locked = false; // survives re-roll
+    juce::String name;
+    SamplePtr source;             // empty slot when null
+    SliceSettings slicing;
+    double tempo = 120.0;
+    int key = -1;                 // minor tonic 0..11 (0 = C), -1 unknown
+    int pitch = 0;                // user semitones
+    float gainDb = 0.0f;
+    bool stretch = true, mute = false, solo = false;
+    std::vector<int> starts;      // slice starts in source samples
+    int end = 0;                  // end of the sliced range
+    uint64_t id = 0;              // changes whenever the audio changes
+
+    // filled by the stretch worker; playback falls back to `source` while null
+    SamplePtr processed;
+    std::vector<int> pStarts;
+    int pEnd = 0;
+    double pBpm = 0.0;
+    float pSemis = 0.0f;
+    uint64_t pId = 0;
+
+    bool loaded() const noexcept { return source != nullptr; }
 };
 
-struct Model
+struct SliceRef
 {
-    std::shared_ptr<const Sample> sample;
-    uint64_t sampleId = 0;
-    std::vector<SliceInfo> slices;
-    std::array<Step, kMaxSteps> steps {};
+    int loop = -1, slice = -1;
+    bool valid() const noexcept { return loop >= 0 && slice >= 0; }
+    bool operator== (const SliceRef& o) const noexcept { return loop == o.loop && slice == o.slice; }
+    bool operator!= (const SliceRef& o) const noexcept { return ! (*this == o); }
+};
 
-    int sliceEnd (int i) const noexcept
+struct Cell
+{
+    int start = 0, length = 1;    // grid steps
+    int pid = -1;                 // index into Pattern::pids; -1 = empty (a locked gap)
+    bool locked = false;
+    float gate = 1.0f;            // 0..1 of the cell that sounds
+    int repeats = 1;              // 1..8
+    float fadeIn = 0.0f, fadeOut = 0.0f;   // fraction of a hit
+    float curveIn = 0.0f, curveOut = 0.0f; // -1..1
+    float gainDb = 0.0f;
+    int pitch = 0;
+    bool bus1 = false, bus2 = false;
+
+    int endStep() const noexcept { return start + length; }
+};
+
+struct Pattern
+{
+    int bars = 1;
+    int beatsPerBar = 4;
+    int beatUnit = 4;
+    int division = 16;            // grid step note value: 4, 8, 16, 32
+    float swing = 0.0f;           // 0..1
+    std::vector<Cell> cells;      // sorted by start, never overlapping
+    std::vector<SliceRef> pids;   // abstract slice id -> concrete slice
+
+    int stepsPerBar() const noexcept { return juce::jmax (1, beatsPerBar * division / juce::jmax (1, beatUnit)); }
+    int totalSteps() const noexcept  { return juce::jmax (1, bars) * stepsPerBar(); }
+    double ppqPerStep() const noexcept { return 4.0 / juce::jmax (1, division); }
+};
+
+enum class FxType { None = 0, Delay, Reverb, Dynamics, Distortion, Filter, Glitch, Grains, Shaper };
+
+struct ShapePoint { float x = 0.0f, y = 1.0f; };
+
+struct FxSlot
+{
+    FxType type = FxType::None;
+    int mode = 0;
+    bool on = true;
+    std::array<float, kFxParams> p {};   // 0..1
+    std::vector<ShapePoint> points;      // shaper only: drawn curve, sorted by x
+};
+
+struct FxChain
+{
+    std::array<FxSlot, kFxSlots> slots;
+    float level = 1.0f;
+};
+
+enum class GuideType { None = 0, Kick, House, DnB, Dubstep, Rhythm };
+
+struct Guide
+{
+    GuideType type = GuideType::None;
+    float volumeDb = 0.0f;
+    float duck = 0.0f;            // 0..1, sidechain from the guide kick onto the sampler output
+};
+
+struct Project
+{
+    std::array<Loop, kMaxLoops> loops;
+    Pattern pattern;
+    std::array<SliceRef, kKeys> keyMap;
+    std::array<FxChain, kChains> chains;
+    Guide guide;
+    int globalPitch = 0;
+
+    int loadedCount() const noexcept
     {
-        return i + 1 < (int) slices.size() ? slices[(size_t) i + 1].start
-                                           : (sample ? sample->length() : 0);
+        int n = 0;
+        for (auto& l : loops) n += l.loaded() ? 1 : 0;
+        return n;
     }
 };
 
-struct BusAParams
+struct Macros
 {
-    int type = 0;            // 0 LP, 1 BP, 2 HP
-    float cutoff = 20000.f;
-    float res = 0.7f;
-    float drive = 0.f;
-    float level = 1.f;
-};
-
-struct BusBParams
-{
-    float timeMs = 300.f;
-    float feedback = 0.4f;
-    float delayMix = 0.3f;
-    float reverbMix = 0.3f;
-    float room = 0.6f;
-    float level = 1.f;
-};
-
-struct EngineParams
-{
-    int numSteps = 16;
-    float chance = 1.f;
-    float nudge = 0.f;
-    float randomPitch = 0.f;
-    float tighten = 0.f;
-    bool repitchToHost = false;
-    double sourceBpm = 0.0;   // 0 = use the estimate stored in the sample
-    bool gate = false;        // MIDI notes stop on note-off
-    float gain = 1.f;
-    BusAParams a;
-    BusBParams b;
+    float gate = 1.0f;            // strength of the per-cell gates
+    float nudge = 0.0f;           // chance a step plays another slice of the same loop
+    float chance = 1.0f;          // chance a step plays at all
+    float tight = 0.0f;           // extra fade in / out on every hit
+    float rndPitch = 0.0f;        // 0..1 -> 0..2 octaves
+    int scale = 0;
+    bool bipolar = true;
+    float outGainDb = 0.0f;
 };
 
 struct Transport
@@ -90,6 +170,5 @@ struct Transport
     bool playing = false;
     double ppq = 0.0;
     double bpm = 120.0;
-    double endPpq = 1.0e300;  // steps at or beyond this position are not triggered (offline render)
 };
 }

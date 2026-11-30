@@ -1,4 +1,5 @@
 #include "Slicer.h"
+#include <juce_dsp/juce_dsp.h>
 #include <algorithm>
 #include <cmath>
 
@@ -11,14 +12,14 @@ constexpr int kWin = 512;
 
 struct Onset { int sample; float score; };
 
-std::vector<float> toMono (const juce::AudioBuffer<float>& a)
+std::vector<float> toMono (const juce::AudioBuffer<float>& a, int from, int to)
 {
-    const int n = a.getNumSamples(), nc = a.getNumChannels();
-    std::vector<float> m ((size_t) n, 0.f);
+    const int nc = a.getNumChannels();
+    std::vector<float> m ((size_t) juce::jmax (0, to - from), 0.f);
     for (int c = 0; c < nc; ++c)
     {
-        auto* d = a.getReadPointer (c);
-        for (int i = 0; i < n; ++i) m[(size_t) i] += d[i];
+        auto* d = a.getReadPointer (c) + from;
+        for (size_t i = 0; i < m.size(); ++i) m[i] += d[i];
     }
     if (nc > 1)
         for (auto& v : m) v /= (float) nc;
@@ -61,7 +62,7 @@ int refineOnset (const std::vector<float>& x, int frame, int lowerBound)
     return std::max (lowerBound, i - 48);
 }
 
-std::vector<Onset> findOnsets (const std::vector<float>& x, double sr, float minRiseDb, double minGapSec)
+std::vector<Onset> findOnsets (const std::vector<float>& x, float minRiseDb, int minGap)
 {
     auto fr = energyFrames (x);
     const int F = (int) fr.e.size();
@@ -76,7 +77,6 @@ std::vector<Onset> findOnsets (const std::vector<float>& x, double sr, float min
         if (fr.e[(size_t) f] > floorE)
             odf[(size_t) f] = std::max (0.f, db[(size_t) f] - std::min (db[(size_t) f - 1], db[(size_t) f - 2]));
 
-    const int minGap = (int) (minGapSec * sr);
     std::vector<Onset> out;
     for (int f = 1; f < F; ++f)
     {
@@ -109,16 +109,15 @@ std::vector<Onset> findOnsets (const std::vector<float>& x, double sr, float min
     return out;
 }
 
-std::vector<Onset> rmsOnsets (const std::vector<float>& x, double sr, float sens, double minGapSec)
+// One slice wherever the level climbs back over a gate.
+std::vector<Onset> rmsOnsets (const std::vector<float>& x, float sensitivity, int minGap)
 {
     auto fr = energyFrames (x);
     const int F = (int) fr.e.size();
     if (F < 4 || fr.peak <= 1.0e-9f) return {};
 
-    const float peakRms = std::sqrt (fr.peak);
-    const float open = peakRms * juce::jmap (sens, 0.03f, 0.5f);
+    const float open = std::sqrt (fr.peak) * juce::jmap (sensitivity, 0.5f, 0.03f);
     const float close = open * 0.5f;
-    const int minGap = (int) (minGapSec * sr);
 
     std::vector<Onset> out;
     bool isOpen = false;
@@ -151,68 +150,77 @@ void keepStrongest (std::vector<Onset>& on, size_t k)
 }
 }
 
-std::vector<int> detectSlices (const juce::AudioBuffer<float>& audio, double sr, const SliceParams& sp)
+SliceResult detectSlices (const juce::AudioBuffer<float>& audio, double sr, const SliceSettings& s, double loopBpm)
 {
     const int len = audio.getNumSamples();
-    std::vector<int> starts { 0 };
-    if (len < 2048) return starts;
+    SliceResult r;
+    r.end = len;
+    r.starts = { 0 };
+    if (len < 2 * kMinSliceSamples || sr <= 0.0) return r;
 
-    const auto x = toMono (audio);
-    const float sens = juce::jlimit (0.f, 1.f, sp.sensitivity);
+    int from = juce::jlimit (0, len - kMinSliceSamples, juce::roundToInt (s.rangeStart * sr));
+    int to = s.rangeEnd > 0.0 ? juce::roundToInt (s.rangeEnd * sr) : len;
+    to = juce::jlimit (from + kMinSliceSamples, len, to);
+    const int n = to - from;
+    r.end = to;
+    r.starts = { from };
 
-    switch (sp.mode)
+    const double bpm = loopBpm > 1.0 ? loopBpm : 120.0;
+    const float sens = juce::jlimit (0.f, 1.f, s.sensitivity);
+    std::vector<int> found;   // offsets from `from`
+
+    switch (s.mode)
     {
+        case SliceMode::OneShot:
+            break;
+
+        case SliceMode::Fixed:
+        {
+            const int count = juce::jlimit (1, juce::jmin (kMaxSlices, n / kMinSliceSamples), s.fixedCount);
+            for (int i = 1; i < count; ++i)
+                found.push_back ((int) ((int64_t) n * i / count));
+            break;
+        }
         case SliceMode::Grid:
         {
-            const int n = juce::jlimit (1, kMaxSlices, sp.amount);
-            for (int i = 1; i < n; ++i)
-                starts.push_back ((int) ((int64_t) len * i / n));
+            const double gridBpm = s.gridBpm > 1.0 ? s.gridBpm : bpm;
+            const double step = juce::jmax ((double) kMinSliceSamples,
+                                            sr * 60.0 / gridBpm * 4.0 / juce::jlimit (1, 64, s.gridDiv));
+            for (int i = 1; i < kMaxSlices && i * step < (double) n; ++i)
+                found.push_back (juce::roundToInt (i * step));
             break;
         }
         case SliceMode::Transient:
         {
-            auto on = findOnsets (x, sr, juce::jmap (sens, 14.f, 4.f), 0.04);
+            int minGap = (int) (0.03 * sr);
+            if (s.minGap > 0)
+            {
+                const int note = 32 >> (juce::jlimit (1, 4, s.minGap) - 1);   // 32, 16, 8, 4
+                // 2 % slack so hits that sit exactly one note apart survive onset jitter
+                minGap = (int) (0.98 * sr * 60.0 / bpm * 4.0 / note);
+            }
+            auto on = findOnsets (toMono (audio, from, to), juce::jmap (sens, 14.f, 3.f), minGap);
+            if (s.minGap > 0)
+                on.erase (std::remove_if (on.begin(), on.end(), [&] (const Onset& o) { return o.sample < minGap; }), on.end());
             keepStrongest (on, (size_t) kMaxSlices - 1);
-            for (auto& o : on) starts.push_back (o.sample);
+            for (auto& o : on) found.push_back (o.sample);
             break;
         }
         case SliceMode::Rms:
         {
-            auto on = rmsOnsets (x, sr, sens, 0.03);
+            auto on = rmsOnsets (toMono (audio, from, to), sens, (int) (0.03 * sr));
             keepStrongest (on, (size_t) kMaxSlices - 1);
-            for (auto& o : on) starts.push_back (o.sample);
-            break;
-        }
-        case SliceMode::Count:
-        {
-            const int want = juce::jlimit (1, kMaxSlices, sp.amount);
-            auto on = findOnsets (x, sr, 3.f, 0.03);
-            keepStrongest (on, (size_t) (want - 1));
-            for (auto& o : on) starts.push_back (o.sample);
-            std::sort (starts.begin(), starts.end());
-            starts.erase (std::unique (starts.begin(), starts.end()), starts.end());
-
-            while ((int) starts.size() < want)
-            {
-                int best = -1, bestGap = 0;
-                for (size_t i = 0; i < starts.size(); ++i)
-                {
-                    const int e = i + 1 < starts.size() ? starts[i + 1] : len;
-                    if (e - starts[i] > bestGap) { bestGap = e - starts[i]; best = (int) i; }
-                }
-                if (best < 0 || bestGap < 1024) break;
-                starts.insert (starts.begin() + best + 1, starts[(size_t) best] + bestGap / 2);
-            }
+            for (auto& o : on) found.push_back (o.sample);
             break;
         }
     }
 
-    std::sort (starts.begin(), starts.end());
-    std::vector<int> clean { 0 };
-    for (int s : starts)
-        if (s - clean.back() >= 256 && len - s >= 256)
-            clean.push_back (s);
-    return clean;
+    std::sort (found.begin(), found.end());
+    for (int offset : found)
+        if (from + offset - r.starts.back() >= kMinSliceSamples && n - offset >= kMinSliceSamples
+            && (int) r.starts.size() < kMaxSlices)
+            r.starts.push_back (from + offset);
+    return r;
 }
 
 double estimateBpm (int numSamples, double sr)
@@ -228,5 +236,85 @@ double estimateBpm (int numSamples, double sr)
         if (d < bestDist) { bestDist = d; best = bpm; }
     }
     return best;
+}
+
+int detectKey (const juce::AudioBuffer<float>& audio, double sr)
+{
+    constexpr int order = 13, size = 1 << order, hop = size / 2;
+    const auto x = toMono (audio, 0, audio.getNumSamples());
+    if (x.empty() || sr <= 0.0) return -1;
+
+    juce::dsp::FFT fft (order);
+    juce::dsp::WindowingFunction<float> window ((size_t) size, juce::dsp::WindowingFunction<float>::hann, false);
+    std::vector<float> buf ((size_t) size * 2, 0.f);
+    std::array<double, 12> chroma {};
+
+    const int lo = juce::jmax (2, (int) (55.0 * size / sr));
+    const int hi = juce::jmin (size / 2 - 2, (int) (4000.0 * size / sr));
+
+    for (int pos = 0; pos < (int) x.size(); pos += hop)
+    {
+        std::fill (buf.begin(), buf.end(), 0.f);
+        const int count = juce::jmin (size, (int) x.size() - pos);
+        std::copy_n (x.begin() + pos, count, buf.begin());
+        window.multiplyWithWindowingTable (buf.data(), (size_t) size);
+        fft.performFrequencyOnlyForwardTransform (buf.data());
+
+        for (int b = lo; b <= hi; ++b)
+        {
+            const float m = buf[(size_t) b], l = buf[(size_t) b - 1], rt = buf[(size_t) b + 1];
+            if (m <= l || m < rt || m <= 1.0e-3f) continue;   // spectral peaks only
+
+            const float denom = l - 2.f * m + rt;
+            const float delta = denom != 0.f ? 0.5f * (l - rt) / denom : 0.f;
+            const double freq = (b + delta) * sr / size;
+            const int midi = juce::roundToInt (69.0 + 12.0 * std::log2 (freq / 440.0));
+            chroma[(size_t) (((midi % 12) + 12) % 12)] += std::sqrt ((double) m);
+        }
+    }
+
+    double total = 0.0;
+    for (double v : chroma) total += v;
+    if (total <= 0.0) return -1;
+
+    static constexpr double major[12] { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
+    static constexpr double minor[12] { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+
+    auto correlate = [&] (const double* profile, int tonic)
+    {
+        double mx = total / 12.0, my = 0.0;
+        for (int i = 0; i < 12; ++i) my += profile[i];
+        my /= 12.0;
+        double num = 0.0, dx = 0.0, dy = 0.0;
+        for (int i = 0; i < 12; ++i)
+        {
+            const double a = chroma[(size_t) ((tonic + i) % 12)] - mx, b = profile[i] - my;
+            num += a * b; dx += a * a; dy += b * b;
+        }
+        return dx > 0.0 ? num / std::sqrt (dx * dy) : 0.0;
+    };
+
+    int best = 0;
+    double bestScore = -2.0;
+    for (int t = 0; t < 12; ++t)
+    {
+        const double maj = correlate (major, t), min = correlate (minor, t);
+        if (maj > bestScore) { bestScore = maj; best = (t + 9) % 12; }
+        if (min > bestScore) { bestScore = min; best = t; }
+    }
+    return best;
+}
+
+int semitonesBetween (int fromKey, int toKey)
+{
+    if (fromKey < 0 || toKey < 0) return 0;
+    int d = ((toKey - fromKey) % 12 + 12) % 12;
+    return d > 6 ? d - 12 : d;
+}
+
+juce::String keyName (int minorTonic)
+{
+    static const char* names[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    return minorTonic < 0 ? juce::String ("-") : juce::String (names[minorTonic % 12]) + " Min";
 }
 }

@@ -4,24 +4,25 @@
 
 namespace cs
 {
-enum class SliceMode { Transient = 0, Rms = 1, Grid = 2, Count = 3 };
-
-struct SliceParams
+struct SliceResult
 {
-    SliceMode mode = SliceMode::Transient;
-    float sensitivity = 0.5f;   // Transient / Rms
-    int amount = 16;            // Grid / Count
-
-    bool operator== (const SliceParams& o) const noexcept
-    {
-        return mode == o.mode && amount == o.amount && std::abs (sensitivity - o.sensitivity) < 1.0e-6f;
-    }
-    bool operator!= (const SliceParams& o) const noexcept { return ! (*this == o); }
+    std::vector<int> starts;   // sorted, first = range start
+    int end = 0;               // range end
 };
 
-// Sorted slice start positions in samples. First entry is always 0.
-std::vector<int> detectSlices (const juce::AudioBuffer<float>& audio, double sampleRate, const SliceParams& sp);
+// `loopBpm` drives the min-gap note lengths and the grid when settings.gridBpm is 0.
+SliceResult detectSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
+                          const SliceSettings& settings, double loopBpm);
 
-// Assumes the audio is a loop of 1..16 whole 4/4 bars; returns the tempo closest to 130 inside 70..180, else 120.
+// Assumes 1/2/4/8/16 bars of 4/4; the candidate closest to 130 inside 70..180, else 120.
 double estimateBpm (int numSamples, double sampleRate);
+
+// Krumhansl-Schmuckler on an FFT chromagram. Returns the tonic of the minor key (major keys are
+// mapped to their relative minor), 0 = C. -1 for silence.
+int detectKey (const juce::AudioBuffer<float>& audio, double sampleRate);
+
+// Shortest signed distance in semitones, -6..+6. 0 if either key is unknown.
+int semitonesBetween (int fromKey, int toKey);
+
+juce::String keyName (int minorTonic);
 }
