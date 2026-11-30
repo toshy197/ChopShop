@@ -156,8 +156,9 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double from,
     const double to = from + n * pps;
 
     const auto& cells = pat.cells;
-    // one lap either side: an offset can move a hit across the lap boundary
-    for (auto lap = (int64_t) std::floor (from / lapPpq - 1.0e-9) - 1; (double) lap * lapPpq - stepPpq < to; ++lap)
+    // offsets can move a hit across lap boundaries: look at the laps that could reach this block
+    const double early = -kMinCellOffset * stepPpq, late = kMaxCellOffset * stepPpq;
+    for (auto lap = (int64_t) std::floor ((from - late) / lapPpq - 1.0e-9) - 1; (double) lap * lapPpq - early < to; ++lap)
     {
         if (lap < 0) continue;
         for (size_t ci = 0; ci < cells.size(); ++ci)
@@ -173,8 +174,8 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double from,
             }
             else if (c.endStep() >= total && cells.front().start == 0)
                 nextOffset = cells.front().offset;
-            const double a = swung (c.start, total, pat.swing) + juce::jlimit (-1.f, 0.5f, c.offset);
-            const double b = swung (juce::jmin (total, c.endStep()), total, pat.swing) + juce::jlimit (-1.f, 0.5f, nextOffset);
+            const double a = swung (c.start, total, pat.swing) + juce::jlimit (kMinCellOffset, kMaxCellOffset, c.offset);
+            const double b = swung (juce::jmin (total, c.endStep()), total, pat.swing) + juce::jlimit (kMinCellOffset, kMaxCellOffset, nextOffset);
             if (b <= a) continue;
             const int repeats = juce::jlimit (1, 8, c.repeats);
             const double hitPpq = (b - a) * stepPpq / repeats;

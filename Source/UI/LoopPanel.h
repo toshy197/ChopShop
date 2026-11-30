@@ -95,6 +95,7 @@ struct LoopPanel : juce::Component
         gridDiv.show = [] (float v) { return "1/" + juce::String (4 << juce::roundToInt (v * 3.f)); };
         gridDiv.def = 1.f / 3.f;
         gridDiv.pixels = 90.f;
+        gridDiv.steps = 3;
         minGap.name = "Min Gap";
         minGap.get = [this] { return (float) pending.minGap / 4.f; };
         minGap.set = [this] (float v, const juce::ModifierKeys&) { pending.minGap = juce::roundToInt (v * 4.f); recount(); };
@@ -105,6 +106,7 @@ struct LoopPanel : juce::Component
         };
         minGap.def = 0.f;
         minGap.pixels = 100.f;
+        minGap.steps = 4;
 
         auto seconds = [this] (Drag& d, const char* name, bool isStart)
         {
@@ -177,6 +179,7 @@ struct LoopPanel : juce::Component
     {
         d.name = name;
         d.def = (float) ((def - lo) / (hi - lo));
+        d.steps = juce::roundToInt ((hi - lo) / step);
         d.get = [this, lo, hi, get] { return (float) ((get (loop()) - lo) / (hi - lo)); };
         d.begin = [this] { ctx.beginGesture(); };
         d.set = [this, lo, hi, step, set, get] (float v, const juce::ModifierKeys&)
@@ -197,6 +200,7 @@ struct LoopPanel : juce::Component
     {
         d.name = name;
         d.def = (float) ((def - lo) / (hi - lo));
+        d.steps = juce::roundToInt ((hi - lo) / step);
         d.get = [lo, hi, get] { return (float) ((get() - lo) / (hi - lo)); };
         d.set = [this, lo, hi, step, set] (float v, const juce::ModifierKeys&)
         {

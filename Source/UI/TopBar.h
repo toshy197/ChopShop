@@ -115,6 +115,7 @@ struct TopBar : juce::Component
         pitch.style = out.style = Drag::Style::knob;
         pitch.def = 0.5f;
         pitch.pixels = 200.f;
+        pitch.steps = 24;
         pitch.get = [this] { return (float) (ctx.view.globalPitch + 12) / 24.f; };
         pitch.begin = [this] { ctx.beginGesture(); };
         pitch.set = [this] (float v, const juce::ModifierKeys&)

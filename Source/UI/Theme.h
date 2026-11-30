@@ -153,6 +153,7 @@ struct Drag : juce::Component, juce::SettableTooltipClient
     std::function<void()> begin, end;
     float def = 0.5f;
     float pixels = 160.f;             // drag distance for the full range
+    int steps = 0;                    // > 0: the value has steps + 1 positions; the wheel moves one per notch
     bool hoverValue = false;          // knob: the value replaces the name while hovered or dragged
     bool centred = false;             // knob: the arc grows from the middle
     bool over = false, held = false;
@@ -221,8 +222,11 @@ struct Drag : juce::Component, juce::SettableTooltipClient
     }
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
+        const float delta = w.deltaY != 0.f ? w.deltaY : w.deltaX;
+        if (delta == 0.f) return;
+        const float step = steps > 0 ? 1.f / (float) steps : 1.f / juce::jmin (pixels, 100.f);
         if (begin) begin();
-        apply ((get ? get() : 0.f) + (w.deltaY > 0 ? 1.f : -1.f) / juce::jmin (pixels, 100.f), e.mods);
+        apply ((get ? get() : 0.f) + (delta > 0.f ? step : -step), e.mods);
         if (end) end();
     }
 
@@ -286,6 +290,8 @@ struct Context
         d.begin = [p] { p->beginChangeGesture(); };
         d.end = [p] { p->endChangeGesture(); };
         d.def = p->getDefaultValue();
+        const int n = p->getNumSteps();
+        d.steps = n > 1 && n <= 200 ? n - 1 : 0;   // choices and switches step; fine ranges glide
     }
 
 private:

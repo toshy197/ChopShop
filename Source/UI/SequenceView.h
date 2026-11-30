@@ -451,6 +451,7 @@ struct CellBar : juce::Component
     {
         d.def = (def - lo) / (hi - lo);
         d.pixels = 140.f;
+        d.steps = juce::roundToInt (hi - lo);
         d.get = [this, lo, hi, get, def] { auto* k = cell(); return ((k != nullptr ? get (*k) : def) - lo) / (hi - lo); };
         d.show = [lo, hi, unit] (float v) { return juce::String (juce::roundToInt (lo + v * (hi - lo))) + " " + unit; };
         d.begin = [this] { ctx.beginGesture(); };
@@ -689,6 +690,7 @@ struct SequenceView : juce::Component
 
         division.def = 2.f / 3.f;
         division.pixels = 90.f;
+        division.steps = 3;
         division.get = [this] { const int d = ctx.view.pattern.division; return (d >= 32 ? 3.f : d >= 16 ? 2.f : d >= 8 ? 1.f : 0.f) / 3.f; };
         division.show = [] (float v) { return "1/" + juce::String (4 << juce::roundToInt (v * 3.f)); };
         division.set = [this] (float v, const juce::ModifierKeys&)
@@ -698,6 +700,7 @@ struct SequenceView : juce::Component
         };
 
         beats.def = 3.f / 15.f;
+        beats.steps = 15;
         beats.get = [this] { return (float) (ctx.view.pattern.beatsPerBar - 1) / 15.f; };
         beats.show = [] (float v) { return juce::String (1 + juce::roundToInt (v * 15.f)); };
         beats.set = [this] (float v, const juce::ModifierKeys&)
@@ -708,6 +711,7 @@ struct SequenceView : juce::Component
         // 1, 2, 4, 8, 16
         unit.def = 0.5f;
         unit.pixels = 80.f;
+        unit.steps = 4;
         unit.get = [this] { return (float) std::log2 ((float) juce::jlimit (1, 16, ctx.view.pattern.beatUnit)) / 4.f; };
         unit.show = [] (float v) { return juce::String (1 << juce::roundToInt (v * 4.f)); };
         unit.set = [this] (float v, const juce::ModifierKeys&)

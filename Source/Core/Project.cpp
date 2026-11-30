@@ -523,7 +523,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
                 c.pitch = juce::jlimit (-36, 36, f[11].getIntValue());
                 c.bus1 = f[12].getIntValue() != 0;
                 c.bus2 = f[13].getIntValue() != 0;
-                c.offset = f.size() > 14 ? juce::jlimit (-1.f, 0.5f, f[14].getFloatValue()) : 0.f;
+                c.offset = f.size() > 14 ? juce::jlimit (kMinCellOffset, kMaxCellOffset, f[14].getFloatValue()) : 0.f;
                 pat.cells.push_back (c);
             }
             const auto keys = juce::StringArray::fromTokens (child.getProperty ("keys").toString(), ";", "");

@@ -292,10 +292,28 @@ static void testInOrder()
     bool ascending = p.cells.size() < 8 && ! p.cells.empty();
     for (int i = 1; ascending && i < (int) p.cells.size(); ++i)
         ascending = refAt (i).slice > refAt (i - 1).slice;
-    CHECK (ascending && wellFormed (sp.project), "in order: on a coarse grid, slices sharing a step are dropped");
+    CHECK (ascending && wellFormed (sp.project), "in order: more slices than steps: the ones with no free step are left out");
 
     sp.undo();
     CHECK (p.division == 16, "in order: undoable");
+
+    // crowded slices and one just before the end: every one still gets a cell
+    {
+        SharedProject dense;
+        load (dense, 0);
+        const auto l = dense.snapshot().loops[0];
+        dense.addMarker (0, l.starts[2] + 300);
+        dense.addMarker (0, l.starts[2] + 600);
+        dense.addMarker (0, l.end - 1000);
+        dense.edit ([] (Project& pr) { pat::layOutInOrder (pr, 0); });
+        const auto& dp = dense.project.pattern;
+        bool all = dp.cells.size() == dense.project.loops[0].starts.size();
+        for (int i = 0; all && i < (int) dp.cells.size(); ++i)
+            all = pat::refOf (dense.project, dp.cells[(size_t) i]) == (SliceRef { 0, i });
+        CHECK (all && wellFormed (dense.project), "in order: crowded slices and one at the very end all get a cell");
+        CHECK (dp.cells[4].offset < -1.f && dp.cells.back().start == 15 && dp.cells.back().offset > 0.5f,
+               "in order: pushed later with a negative offset, the last on the last step");
+    }
 }
 
 static void testMarkersAndUndo()

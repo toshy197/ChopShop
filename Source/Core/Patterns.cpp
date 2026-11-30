@@ -263,9 +263,10 @@ void layOutInOrder (Project& pr, int slot)
         {
             const double pos = tile * loopLength + posOf (loop.starts[(size_t) i]);
             if (pos >= total) break;
-            int step = juce::jmax (nextFree, juce::roundToInt (pos));
-            while (step < total && lockedAt (step)) ++step;
-            if (step >= total || pos - step < -1.0) continue;
+            const int nearest = juce::jmin (total - 1, juce::roundToInt (pos));   // the end rounds onto the last step
+            if (lockedAt (nearest)) continue;                                     // under a locked cell: left out
+            const int step = juce::jmax (nextFree, nearest);                      // crowded: the next free step
+            if (step >= total || lockedAt (step) || pos - step < kMinCellOffset) continue;
             placed.push_back ({ i, step, (float) (pos - step) });
             nextFree = step + 1;
         }
@@ -671,7 +672,7 @@ void changeDivision (Project& pr, int division)
         const int b = juce::roundToInt (c.endStep() * scale);
         c.start = a;
         c.length = b - a;
-        c.offset = juce::jlimit (-1.f, 0.5f, (float) (c.offset * scale));
+        c.offset = juce::jlimit (kMinCellOffset, kMaxCellOffset, (float) (c.offset * scale));
     }
     sanitize (p);
 }

@@ -194,6 +194,22 @@ int main (int argc, char** argv)
         CHECK (view.pattern.cells[3].pitch > 0, "cell bar: pitch drag");
         doubleClick (bar.pitch, { 30.f, 12.f });
         CHECK (view.pattern.cells[3].pitch == 0, "cell bar: double-click resets");
+        {
+            juce::MouseWheelDetails notch {};
+            notch.deltaY = 0.1f;
+            auto wheel = [&] (juce::Component& c) { c.mouseWheelMove (mouse (c, { 10.f, 10.f }, { 10.f, 10.f }, {}), notch); };
+            wheel (bar.pitch);
+            wheel (bar.repeats);
+            CHECK (view.pattern.cells[3].pitch == 1 && view.pattern.cells[3].repeats == 2, "wheel: one step per notch");
+            wheel (root.sequence.division);
+            CHECK (view.pattern.division == 32, "wheel: the grid moves one step");
+            notch.deltaY = -0.1f;
+            wheel (root.sequence.division);
+            wheel (bar.pitch);
+            wheel (bar.repeats);
+            CHECK (view.pattern.division == 16 && view.pattern.cells[3].pitch == 0 && view.pattern.cells[3].repeats == 1,
+                   "wheel: and back down");
+        }
         const auto count = cells.size();
         click (bar.remove);
         CHECK (view.pattern.cells.size() == count - 1 && root.ctx.selectedCell == -1, "cell bar: delete");
