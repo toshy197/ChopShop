@@ -27,7 +27,9 @@ target_sources(ChopShopCore INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Slicer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Stretch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Patterns.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Project.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Project.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Guide.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Player.cpp)
 target_include_directories(ChopShopCore INTERFACE Source third_party third_party/signalsmith-stretch)
 target_compile_definitions(ChopShopCore INTERFACE
     JUCE_USE_CURL=0
@@ -52,6 +54,7 @@ if(CHOPSHOP_BUILD_TESTS)
 
     chopshop_add_test(ChopShopCoreTest Tests/CoreTest.cpp)
     chopshop_add_test(ChopShopProjectTest Tests/ProjectTest.cpp)
+    chopshop_add_test(ChopShopPlayerTest Tests/PlayerTest.cpp)
 endif()
 
 # ---- plugin ----------------------------------------------------------------------------------

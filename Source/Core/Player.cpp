@@ -1,0 +1,547 @@
+#include "Player.h"
+#include "Patterns.h"
+#include <algorithm>
+#include <cmath>
+
+namespace cs
+{
+namespace
+{
+constexpr int kNoPreview = 0, kStopPreview = -1;
+
+enum Salt : uint64_t { saltChance = 1, saltNudge, saltSlice, saltPitch };
+
+// Uniform 0..1 from the identity of a hit (splitmix64).
+float hashUnit (int64_t lap, int step, int repeat, uint64_t salt) noexcept
+{
+    uint64_t x = (uint64_t) lap * 0x9E3779B97F4A7C15ull
+                 + (uint64_t) step * 0xC2B2AE3D27D4EB4Full
+                 + (uint64_t) repeat * 0x165667B19E3779F9ull
+                 + salt * 0xD6E8FEB86659FD93ull;
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+    x ^= x >> 31;
+    return (float) (x >> 40) * (1.0f / 16777216.0f);
+}
+
+float hermite (const float* d, int n, double pos) noexcept
+{
+    const int i = (int) pos;
+    const float f = (float) (pos - (double) i);
+    auto at = [&] (int k) { return d[k < 0 ? 0 : k >= n ? n - 1 : k]; };
+    const float y0 = at (i - 1), y1 = at (i), y2 = at (i + 1), y3 = at (i + 2);
+    const float c1 = 0.5f * (y2 - y0);
+    const float c2 = y0 - 2.5f * y1 + 2.f * y2 - 0.5f * y3;
+    const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    return ((c3 * f + c2) * f + c1) * f + y1;
+}
+
+// The audio a loop currently plays from: the stretched copy when there is one.
+struct Source
+{
+    const Sample* sample = nullptr;
+    const std::vector<int>* starts = nullptr;
+    int end = 0;
+    uint64_t id = 0;
+};
+
+Source sourceOf (const Loop& l) noexcept
+{
+    if (l.processed != nullptr && l.pStarts.size() == l.starts.size())
+        return { l.processed.get(), &l.pStarts, l.pEnd, l.pId };
+    return { l.source.get(), &l.starts, l.end, l.id };
+}
+
+float loopGain (const Project& pr, int slot) noexcept
+{
+    const auto& l = pr.loops[(size_t) slot];
+    bool anySolo = false;
+    for (auto& o : pr.loops) anySolo = anySolo || (o.loaded() && o.solo);
+    if (l.mute || (anySolo && ! l.solo)) return 0.f;
+    return juce::Decibels::decibelsToGain (l.gainDb, -60.f);
+}
+
+// Grid position in steps with swing applied to the off-beats.
+double swung (int step, int total, float swing) noexcept
+{
+    return (double) step + ((step & 1) != 0 && step < total ? 0.33 * swing : 0.0);
+}
+
+// Offset in this block of something happening at `ppq`; outside [0, n) means another block.
+int offsetOf (double ppq, double from, double ppqPerSample) noexcept
+{
+    return (int) std::ceil ((ppq - from) / ppqPerSample - 1.0e-3);
+}
+
+float shaped (float x, float exponent) noexcept
+{
+    if (x <= 0.f) return 0.f;
+    if (x >= 1.f) return 1.f;
+    return exponent == 1.f ? x : std::pow (x, exponent);
+}
+}
+
+//==============================================================================
+void Player::prepare (double sampleRate)
+{
+    sr = sampleRate;
+    for (int d = 0; d < kDrums; ++d)
+        drums[(size_t) d] = synthDrum (d, sr);
+    reset();
+}
+
+void Player::reset()
+{
+    for (auto& v : voices) v.active = false;
+    for (auto& d : drumVoices) d.pos = -1;
+    for (auto& h : hitLists) h.count = 0;
+    numEvents = 0;
+    wasPlaying = false;
+    duckEnv = duckTarget = 0.f;
+    previewRequest = kNoPreview;
+    playhead = -1.f;
+    lastLoop = -1;
+    lastSlice = -1;
+}
+
+void Player::preview (SliceRef ref) noexcept
+{
+    if (ref.loop >= 0)
+        previewRequest = 1 + ref.loop + kMaxLoops * (juce::jmax (-1, ref.slice) + 1);
+}
+
+void Player::stopPreview() noexcept { previewRequest = kStopPreview; }
+
+int Player::activeVoices() const noexcept
+{
+    int n = 0;
+    for (auto& v : voices) n += v.active ? 1 : 0;
+    return n;
+}
+
+void Player::push (Event e)
+{
+    if (numEvents >= kMaxEvents) return;
+    e.order = numEvents;
+    events[(size_t) numEvents++] = e;
+}
+
+void Player::scheduleSequencer (const Project& pr, const Macros& m, double from, double pps, int n)
+{
+    const auto& pat = pr.pattern;
+    const int total = pat.totalSteps();
+    const double stepPpq = pat.ppqPerStep();
+    const double lapPpq = total * stepPpq;
+    const double to = from + n * pps;
+
+    for (auto lap = (int64_t) std::floor (from / lapPpq - 1.0e-9); (double) lap * lapPpq < to; ++lap)
+    {
+        if (lap < 0) continue;
+        for (const auto& c : pat.cells)
+        {
+            if (c.pid < 0 || c.pid >= (int) pat.pids.size() || c.start >= total) continue;
+
+            const double a = swung (c.start, total, pat.swing);
+            const double b = swung (juce::jmin (total, c.endStep()), total, pat.swing);
+            const int repeats = juce::jlimit (1, 8, c.repeats);
+            const double hitPpq = (b - a) * stepPpq / repeats;
+            const double cellPpq = (double) lap * lapPpq + a * stepPpq;
+            if (cellPpq >= to || cellPpq + repeats * hitPpq < from - pps) continue;
+
+            if (m.chance < 1.f && hashUnit (lap, c.start, 0, saltChance) >= m.chance) continue;
+
+            SliceRef ref = pat.pids[(size_t) c.pid];
+            if (! patterns::refExists (pr, ref)) continue;
+            if (m.nudge > 0.f && hashUnit (lap, c.start, 0, saltNudge) < m.nudge)
+            {
+                const int count = (int) pr.loops[(size_t) ref.loop].starts.size();
+                if (count > 1)   // always a different slice of the same loop
+                    ref.slice = (ref.slice + 1 + juce::jmin (count - 2, (int) (hashUnit (lap, c.start, 0, saltSlice) * (float) (count - 1)))) % count;
+            }
+
+            float semis = (float) c.pitch;
+            if (m.rndPitch > 0.f)
+                semis += (float) patterns::pickPitch (m.scale, juce::roundToInt (m.rndPitch * 24.f), m.bipolar,
+                                                      hashUnit (lap, c.start, 0, saltPitch));
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const int at = offsetOf (cellPpq + r * hitPpq, from, pps);
+                if (at < 0 || at >= n) continue;
+                Event e;
+                e.kind = EventKind::sequencer;
+                e.at = at;
+                e.ref = ref;
+                e.cell = &c;
+                e.semis = semis;
+                e.length = juce::jmax (1, juce::roundToInt (hitPpq / pps));
+                push (e);
+            }
+        }
+    }
+}
+
+void Player::scheduleGuide (const Project& pr, double from, double pps, int n)
+{
+    if (pr.guide.type == GuideType::None) return;
+    constexpr double stepPpq = 0.25;
+    for (auto k = (int64_t) std::floor (from / stepPpq - 1.0e-9); (double) k * stepPpq < from + n * pps; ++k)
+    {
+        const int at = offsetOf ((double) k * stepPpq, from, pps);
+        if (k < 0 || at < 0 || at >= n) continue;
+        for (int d = 0; d < kDrums; ++d)
+            if (guideHit (pr.guide.type, d, (int) (k % 16)))
+            {
+                Event e;
+                e.kind = EventKind::drum;
+                e.at = at;
+                e.drum = d;
+                push (e);
+            }
+    }
+}
+
+//==============================================================================
+void Player::release (Voice& v, int samples) noexcept
+{
+    if (v.release >= 0) return;
+    v.release = v.releaseTotal = juce::jmax (1, samples);
+}
+
+Player::Voice& Player::freeVoice()
+{
+    for (auto& v : voices)
+        if (! v.active) return v;
+    auto* oldest = &voices[0];
+    for (auto& v : voices)
+        if (v.order < oldest->order) oldest = &v;
+    return *oldest;
+}
+
+void Player::start (const Project& pr, const Macros& m, const Event& e)
+{
+    const auto& loop = pr.loops[(size_t) e.ref.loop];
+    const auto src = sourceOf (loop);
+    if (src.sample == nullptr || src.starts->empty()) return;
+
+    int begin = src.starts->front(), end = src.end;
+    if (e.ref.slice >= 0)
+    {
+        if (e.ref.slice >= (int) src.starts->size()) return;
+        begin = (*src.starts)[(size_t) e.ref.slice];
+        if (e.ref.slice + 1 < (int) src.starts->size())
+            end = (*src.starts)[(size_t) e.ref.slice + 1];
+    }
+    end = juce::jmin (end, src.sample->length());
+    if (begin < 0 || end - begin < 2) return;
+
+    Voice v;
+    v.active = true;
+    v.loop = e.ref.loop;
+    v.audioId = src.id;
+    v.sample = src.sample;
+    v.pos = begin;
+    v.end = end;
+    v.rate = src.sample->sampleRate / sr * std::pow (2.0, (double) e.semis / 12.0);
+    v.gain = e.gain;
+    v.order = ++orderCounter;
+    v.length = juce::jmax (1, (int) std::ceil ((end - begin) / v.rate));
+    v.declick = juce::jmax (1, juce::roundToInt (loop.slicing.declickMs * 0.001 * sr));
+
+    if (e.kind == EventKind::sequencer)
+    {
+        const auto& c = *e.cell;
+        v.lane = Lane::sequencer;
+        const float gate = 1.f - juce::jlimit (0.f, 1.f, m.gate) * (1.f - juce::jlimit (0.f, 1.f, c.gate));
+        const int gated = juce::jmax (1, juce::roundToInt ((float) e.length * gate));
+        v.length = juce::jmin (v.length, gated);
+
+        const float tight = 0.25f * juce::jlimit (0.f, 1.f, m.tight);
+        v.fadeIn = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeIn + tight));
+        v.fadeOut = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeOut + tight));
+        v.shapeIn = std::pow (2.f, 2.f * c.curveIn);
+        v.shapeOut = std::pow (2.f, 2.f * c.curveOut);
+        v.gain *= juce::Decibels::decibelsToGain (c.gainDb, -60.f);
+        v.bus1 = c.bus1;
+        v.bus2 = c.bus2;
+        if (gate <= 0.f) return;
+
+        for (auto& o : voices)
+            if (o.active && o.lane == Lane::sequencer)
+                release (o, juce::roundToInt (0.002 * sr));
+    }
+    else if (e.kind == EventKind::noteOn)
+    {
+        v.lane = Lane::midi;
+        v.note = e.note;
+    }
+    else
+        v.lane = Lane::preview;
+
+    freeVoice() = v;
+
+    if (v.lane != Lane::preview)
+    {
+        if (v.bus1) hitLists[0].add (e.at);
+        if (v.bus2) hitLists[1].add (e.at);
+        hitLists[2].add (e.at);
+    }
+    lastLoop = e.ref.loop;
+    lastSlice = e.ref.slice;
+}
+
+//==============================================================================
+void Player::render (const Project& pr, const PlayerOutput& out, int from, int to)
+{
+    if (to <= from) return;
+    for (auto& v : voices)
+    {
+        if (! v.active) continue;
+        const float gain = v.gain * (v.lane == Lane::preview ? juce::Decibels::decibelsToGain (pr.loops[(size_t) v.loop].gainDb, -60.f)
+                                                             : loopGain (pr, v.loop));
+        const float* l = v.sample->audio.getReadPointer (0);
+        const float* r = v.sample->audio.getReadPointer (1);
+        const int n = v.sample->length();
+
+        for (int i = from; i < to; ++i)
+        {
+            if (v.age >= v.length || v.pos >= v.end || v.release == 0)
+            {
+                v.active = false;
+                break;
+            }
+
+            float g = gain;
+            if (v.age < v.declick)             g *= (float) v.age / (float) v.declick;
+            const int left = v.length - v.age;
+            if (left < v.declick)              g *= (float) left / (float) v.declick;
+            if (v.age < v.fadeIn)              g *= shaped ((float) v.age / (float) v.fadeIn, v.shapeIn);
+            if (left < v.fadeOut)              g *= shaped ((float) left / (float) v.fadeOut, v.shapeOut);
+            if (v.release > 0)                 g *= (float) v.release-- / (float) v.releaseTotal;
+
+            const float a = hermite (l, n, v.pos) * g;
+            const float b = hermite (r, n, v.pos) * g;
+            out.dry[0][i] += a;
+            out.dry[1][i] += b;
+            if (v.bus1) { out.send1[0][i] += a; out.send1[1][i] += b; }
+            if (v.bus2) { out.send2[0][i] += a; out.send2[1][i] += b; }
+
+            v.pos += v.rate;
+            ++v.age;
+        }
+    }
+}
+
+void Player::renderGuide (const Project& pr, const PlayerOutput& out, int from, int to)
+{
+    const float level = juce::Decibels::decibelsToGain (pr.guide.volumeDb, -60.f);
+    const float depth = juce::jlimit (0.f, 1.f, pr.guide.duck);
+    const float attack = (float) (1.0 / (0.002 * sr));
+    const float decay = (float) std::exp (-1.0 / (0.09 * sr));
+
+    for (int i = from; i < to; ++i)
+    {
+        float s = 0.f;
+        for (auto& d : drumVoices)
+        {
+            if (d.pos < 0) continue;
+            const auto& buf = drums[(size_t) d.drum];
+            s += buf[(size_t) d.pos];
+            if (++d.pos >= (int) buf.size()) d.pos = -1;
+        }
+        out.guide[0][i] = out.guide[1][i] = s * level;
+
+        // sidechain envelope: quick attack after a kick, then an exponential recovery
+        if (duckTarget > 0.f)
+        {
+            duckEnv = juce::jmin (1.f, duckEnv + attack);
+            if (duckEnv >= 1.f) duckTarget = 0.f;
+        }
+        else
+            duckEnv = duckEnv < 1.0e-4f ? 0.f : duckEnv * decay;
+        out.duck[i] = 1.f - depth * duckEnv;
+    }
+}
+
+//==============================================================================
+void Player::process (const Project& pr, const Macros& m, const Transport& t, const juce::MidiBuffer& midi,
+                      const PlayerOutput& out, int n)
+{
+    for (auto& h : hitLists) h.count = 0;
+    numEvents = 0;
+    if (n <= 0) return;
+
+    // drop voices whose audio has been replaced since the last block
+    for (auto& v : voices)
+    {
+        if (! v.active) continue;
+        const auto src = sourceOf (pr.loops[(size_t) v.loop]);
+        if (src.sample != v.sample || src.id != v.audioId) v.active = false;
+    }
+
+    // preview requests from the UI
+    const int request = previewRequest.exchange (kNoPreview);
+    if (request != kNoPreview)
+    {
+        Event stop;
+        stop.kind = EventKind::previewStop;
+        push (stop);
+        if (request > 0)
+        {
+            Event e;
+            e.kind = EventKind::previewStart;
+            e.ref = { (request - 1) % kMaxLoops, (request - 1) / kMaxLoops - 1 };
+            if (pr.loops[(size_t) e.ref.loop].loaded())
+                push (e);
+        }
+    }
+
+    for (const auto meta : midi)
+    {
+        const auto msg = meta.getMessage();
+        Event e;
+        e.at = juce::jlimit (0, n - 1, meta.samplePosition);
+        e.note = msg.getNoteNumber();
+        const int key = e.note - kRootNote;
+        if (msg.isNoteOn())
+        {
+            if (key < 0 || key >= kKeys) continue;
+            e.kind = EventKind::noteOn;
+            e.ref = pr.keyMap[(size_t) key];
+            e.gain = msg.getFloatVelocity();
+            if (patterns::refExists (pr, e.ref)) push (e);
+        }
+        else if (msg.isNoteOff())
+        {
+            e.kind = EventKind::noteOff;
+            push (e);
+        }
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+        {
+            for (auto& v : voices)
+                if (v.active && v.lane == Lane::midi)
+                    release (v, juce::roundToInt (0.005 * sr));
+        }
+    }
+
+    const bool playing = t.playing && t.bpm > 1.0;
+    if (playing)
+    {
+        const double pps = t.bpm / 60.0 / sr;
+        // continue from where the last block ended unless the host really jumped
+        const double from = wasPlaying && std::abs (t.ppq - expectedPpq) < 4.0 * pps ? expectedPpq : t.ppq;
+        expectedPpq = from + n * pps;
+
+        scheduleSequencer (pr, m, from, pps, n);
+        scheduleGuide (pr, from, pps, n);
+
+        const double lap = pr.pattern.totalSteps() * pr.pattern.ppqPerStep();
+        double within = std::fmod (juce::jmax (0.0, from), lap);
+        playhead = (float) (within / pr.pattern.ppqPerStep());
+    }
+    else
+    {
+        if (wasPlaying)
+        {
+            for (auto& v : voices)
+                if (v.active && v.lane == Lane::sequencer)
+                    release (v, juce::roundToInt (0.002 * sr));
+            duckTarget = 0.f;
+        }
+        playhead = -1.f;
+    }
+    wasPlaying = playing;
+
+    std::sort (events.begin(), events.begin() + numEvents, [] (const Event& a, const Event& b)
+    {
+        return a.at != b.at ? a.at < b.at : a.order < b.order;
+    });
+
+    int cursor = 0;
+    for (int i = 0; i < numEvents; ++i)
+    {
+        const auto& e = events[(size_t) i];
+        render (pr, out, cursor, e.at);
+        renderGuide (pr, out, cursor, e.at);
+        cursor = e.at;
+
+        switch (e.kind)
+        {
+            case EventKind::sequencer:
+            case EventKind::noteOn:
+            case EventKind::previewStart:
+                start (pr, m, e);
+                break;
+            case EventKind::noteOff:
+                for (auto& v : voices)
+                    if (v.active && v.lane == Lane::midi && v.note == e.note)
+                        release (v, juce::roundToInt (0.005 * sr));
+                break;
+            case EventKind::previewStop:
+                for (auto& v : voices)
+                    if (v.active && v.lane == Lane::preview)
+                        release (v, juce::roundToInt (0.005 * sr));
+                break;
+            case EventKind::drum:
+                drumVoices[(size_t) nextDrumVoice] = { e.drum, 0 };
+                nextDrumVoice = (nextDrumVoice + 1) % kDrumVoices;
+                if (e.drum == kDrumKick) duckTarget = 1.f;
+                break;
+        }
+    }
+    render (pr, out, cursor, n);
+    renderGuide (pr, out, cursor, n);
+}
+
+//==============================================================================
+Stems renderPattern (const Project& project, const Macros& macros, double sr, double bpm, int laps,
+                     double tailSeconds)
+{
+    constexpr int block = 512;
+    Project pr = project;
+    pr.guide.type = GuideType::None;
+
+    laps = juce::jlimit (1, 64, laps);
+    bpm = juce::jlimit (20.0, 400.0, bpm);
+    const double lapPpq = pr.pattern.totalSteps() * pr.pattern.ppqPerStep();
+    const int body = juce::roundToInt (laps * lapPpq * 60.0 / bpm * sr);
+    const int total = body + juce::roundToInt (juce::jmax (0.0, tailSeconds) * sr);
+
+    Stems s;
+    for (auto* b : { &s.dry, &s.send1, &s.send2 })
+    {
+        b->setSize (2, total);
+        b->clear();
+    }
+
+    Player player;
+    player.prepare (sr);
+    juce::AudioBuffer<float> guide (2, block);
+    std::vector<float> duck (block);
+    const juce::MidiBuffer noMidi;
+
+    for (int pos = 0; pos < total;)
+    {
+        // stop exactly at the end of the body so the next lap never starts
+        const int limit = pos < body ? body : total;
+        const int n = juce::jmin (block, limit - pos);
+        PlayerOutput o;
+        for (int c = 0; c < 2; ++c)
+        {
+            o.dry[c] = s.dry.getWritePointer (c, pos);
+            o.send1[c] = s.send1.getWritePointer (c, pos);
+            o.send2[c] = s.send2.getWritePointer (c, pos);
+            o.guide[c] = guide.getWritePointer (c);
+        }
+        o.duck = duck.data();
+
+        Transport t;
+        t.playing = pos < body;
+        t.bpm = bpm;
+        t.ppq = pos * bpm / 60.0 / sr;
+        player.process (pr, macros, t, noMidi, o, n);
+        pos += n;
+    }
+    return s;
+}
+}

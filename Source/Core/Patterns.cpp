@@ -113,20 +113,24 @@ SliceRef freshRef (const Project& pr, juce::Random& rng, const std::vector<Slice
     return r;
 }
 
-const std::vector<int>& scaleSteps (int scale)
+// One bit per semitone above the root. Plain integers: pickPitch runs on the audio thread.
+constexpr int degrees (std::initializer_list<int> steps)
 {
-    static const std::vector<int> scales[kScales] {
-        { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
-        { 0 },
-        { 0, 7 },
-        { 0, 3, 5, 7, 10 },
-        { 0, 2, 3, 5, 7, 10 },
-        { 0, 2, 4, 5, 7, 9, 11 },
-        { 0, 2, 3, 5, 7, 8, 10 },
-        { 0, 2, 4, 6, 8, 10 },
-    };
-    return scales[juce::jlimit (0, kScales - 1, scale)];
+    int mask = 0;
+    for (int s : steps) mask |= 1 << s;
+    return mask;
 }
+
+constexpr int scaleMasks[kScales] {
+    0xfff,
+    degrees ({ 0 }),
+    degrees ({ 0, 7 }),
+    degrees ({ 0, 3, 5, 7, 10 }),
+    degrees ({ 0, 2, 3, 5, 7, 10 }),
+    degrees ({ 0, 2, 4, 5, 7, 9, 11 }),
+    degrees ({ 0, 2, 3, 5, 7, 8, 10 }),
+    degrees ({ 0, 2, 4, 6, 8, 10 }),
+};
 }
 
 //==============================================================================
@@ -348,15 +352,12 @@ juce::String scaleName (int scale)
 int pickPitch (int scale, int range, bool bipolar, float r01)
 {
     range = juce::jlimit (0, 36, range);
-    const auto& steps = scaleSteps (scale);
+    const int mask = scaleMasks[juce::jlimit (0, kScales - 1, scale)];
     int notes[80];
     int n = 0;
     for (int s = bipolar ? -range : 0; s <= range && n < 80; ++s)
-    {
-        const int degree = ((s % 12) + 12) % 12;
-        if (std::find (steps.begin(), steps.end(), degree) != steps.end())
+        if ((mask >> (((s % 12) + 12) % 12)) & 1)
             notes[n++] = s;
-    }
     if (n == 0) return 0;
     return notes[juce::jlimit (0, n - 1, (int) (r01 * (float) n))];
 }

@@ -1,0 +1,434 @@
+// Audio engine tests: sequencing, macros, MIDI, buses, guide and duck. Headless.
+#include "TestUtil.h"
+#include "Core/Patterns.h"
+#include "Core/Player.h"
+#include <atomic>
+#include <cstdlib>
+#include <new>
+
+using namespace cs;
+
+// Counts C++ allocations while `counting` is set (does not see raw malloc calls).
+static std::atomic<bool> counting { false };
+static std::atomic<int> allocations { 0 };
+
+void* operator new (std::size_t n)
+{
+    if (counting) ++allocations;
+    if (void* p = std::malloc (n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void* operator new[] (std::size_t n) { return operator new (n); }
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete[] (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+
+constexpr int kSlice = 11025;      // 0.25 s
+constexpr int kBar = 88200;        // one 4/4 bar at 120 bpm
+constexpr double kStep = 5512.5;   // 1/16
+
+// Four slices holding the constant values 0.1, 0.2, 0.3, 0.4, so output levels name the slice.
+static Project makeProject()
+{
+    Project pr;
+    auto s = std::make_shared<Sample>();
+    s->sampleRate = kTestSr;
+    s->audio.setSize (2, 4 * kSlice);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 4 * kSlice; ++i)
+            s->audio.setSample (c, i, 0.1f * (float) (1 + i / kSlice));
+
+    auto& l = pr.loops[0];
+    l.source = s;
+    l.id = 1;
+    l.end = 4 * kSlice;
+    l.starts = { 0, kSlice, 2 * kSlice, 3 * kSlice };
+    l.slicing.declickMs = 0.f;
+    for (int i = 0; i < 4; ++i)
+        pr.keyMap[(size_t) i] = { 0, i };
+    return pr;
+}
+
+static void addCell (Project& pr, int start, int length, int slice)
+{
+    Cell c;
+    c.start = start;
+    c.length = length;
+    c.pid = (int) pr.pattern.pids.size();
+    pr.pattern.pids.push_back ({ 0, slice });
+    pr.pattern.cells.push_back (c);
+}
+
+static Project quarters()   // slices 0 1 2 3 on the beats, each 4 steps
+{
+    auto pr = makeProject();
+    for (int i = 0; i < 4; ++i)
+        addCell (pr, i * 4, 4, i);
+    return pr;
+}
+
+struct Out
+{
+    juce::AudioBuffer<float> dry, send1, send2, guide;
+    std::vector<float> duck;
+    int hitsMaster = 0, hitsBus1 = 0;
+
+    float at (int i) const { return dry.getSample (0, i); }
+};
+
+struct Note { int at, note; bool on; };
+
+static Out run (const Project& pr, const Macros& m, int total, int block = 512, bool playing = true,
+                std::vector<Note> notes = {}, Player* external = nullptr)
+{
+    Out o;
+    for (auto* b : { &o.dry, &o.send1, &o.send2, &o.guide })
+    {
+        b->setSize (2, total);
+        b->clear();
+    }
+    o.duck.assign ((size_t) total, 1.f);
+
+    Player local;
+    Player& p = external != nullptr ? *external : local;
+    if (external == nullptr) p.prepare (kTestSr);
+    juce::MidiBuffer midi;
+    midi.ensureSize (256);
+
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = juce::jmin (block, total - pos);
+        midi.clear();
+        for (auto& e : notes)
+            if (e.at >= pos && e.at < pos + n)
+                midi.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, 1.0f)
+                                    : juce::MidiMessage::noteOff (1, e.note), e.at - pos);
+        PlayerOutput out;
+        for (int c = 0; c < 2; ++c)
+        {
+            out.dry[c] = o.dry.getWritePointer (c, pos);
+            out.send1[c] = o.send1.getWritePointer (c, pos);
+            out.send2[c] = o.send2.getWritePointer (c, pos);
+            out.guide[c] = o.guide.getWritePointer (c, pos);
+        }
+        out.duck = o.duck.data() + pos;
+
+        Transport t;
+        t.playing = playing;
+        t.bpm = 120.0;
+        t.ppq = pos * 2.0 / kTestSr;
+        counting = true;
+        p.process (pr, m, t, midi, out, n);
+        counting = false;
+        o.hitsMaster += p.hits (2).count;
+        o.hitsBus1 += p.hits (0).count;
+    }
+    return o;
+}
+
+static bool near (float a, float b) { return std::abs (a - b) < 0.005f; }
+
+static bool identical (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+{
+    if (a.getNumSamples() != b.getNumSamples()) return false;
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < a.getNumSamples(); ++i)
+            if (a.getSample (c, i) != b.getSample (c, i)) return false;
+    return true;
+}
+
+static bool silent (const juce::AudioBuffer<float>& b) { return b.getMagnitude (0, b.getNumSamples()) == 0.f; }
+
+static int beat (int i) { return (int) (i * 4 * kStep); }
+
+static void testSequencer()
+{
+    const auto pr = quarters();
+    auto o = run (pr, {}, kBar);
+    bool ok = true;
+    for (int i = 0; i < 4; ++i)
+        ok = ok && near (o.at (beat (i) + 100), 0.1f * (float) (i + 1)) && near (o.at (beat (i) + kSlice - 200), 0.1f * (float) (i + 1));
+    CHECK (ok, "sequence: each beat plays its slice");
+    CHECK (o.at (beat (0) + kSlice + 200) == 0.f, "sequence: slice ends when its audio ends");
+    CHECK (o.hitsMaster == 4 && o.hitsBus1 == 0, "sequence: hit list");
+    CHECK (silent (run (pr, {}, 20000, 512, false).dry), "stopped transport is silent");
+
+    auto two = run (pr, {}, 2 * kBar);
+    CHECK (near (two.at (kBar + 100), 0.1f) && near (two.at (kBar + beat (3) + 100), 0.4f), "sequence: loops");
+
+    auto empty = pr;
+    empty.pattern.cells.clear();
+    CHECK (silent (run (empty, {}, kBar).dry), "empty sequence is silent");
+}
+
+static void testBlockSizeIndependence()
+{
+    auto pr = quarters();
+    pr.pattern.swing = 0.5f;
+    pr.pattern.cells[1].repeats = 3;
+    pr.pattern.cells[2].fadeOut = 0.5f;
+    pr.pattern.cells[3].bus1 = true;
+    pr.guide = { GuideType::DnB, 0.f, 0.8f };
+    pr.loops[0].slicing.declickMs = 3.f;
+    Macros m;
+    m.nudge = 0.5f;
+    m.chance = 0.8f;
+    m.tight = 0.3f;
+    m.rndPitch = 0.5f;
+
+    const auto a = run (pr, m, 3 * kBar, 37), b = run (pr, m, 3 * kBar, 211), c = run (pr, m, 3 * kBar, 4096);
+    CHECK (identical (a.dry, b.dry) && identical (a.dry, c.dry), "block size: dry identical");
+    CHECK (identical (a.send1, b.send1) && identical (a.guide, c.guide), "block size: send and guide identical");
+    CHECK (a.duck == b.duck && a.duck == c.duck, "block size: duck identical");
+    CHECK (a.hitsMaster == c.hitsMaster, "block size: same hit count");
+
+    bool differs = false;
+    for (int i = 0; i < kBar && ! differs; ++i)
+        differs = a.at (i) != a.at (kBar + i) || a.at (i) != a.at (2 * kBar + i);
+    CHECK (differs, "random macros vary from lap to lap");
+}
+
+static void testCellFeatures()
+{
+    Macros m;
+    auto pr = quarters();
+    pr.pattern.cells[0].gate = 0.25f;                 // 4 steps -> 1 step
+    auto o = run (pr, m, kBar);
+    CHECK (near (o.at ((int) kStep - 100), 0.1f) && o.at ((int) kStep + 100) == 0.f, "gate shortens the hit");
+    m.gate = 0.f;
+    CHECK (near (run (pr, m, kBar).at ((int) kStep + 100), 0.1f), "gate macro off restores full length");
+    m.gate = 0.5f;                                    // effective 0.625 of 22050 = 13781, slice is 11025
+    CHECK (near (run (pr, m, kBar).at (kSlice - 200), 0.1f), "gate macro scales the strength");
+
+    m = {};
+    pr = quarters();
+    pr.pattern.cells[1].repeats = 4;
+    o = run (pr, m, kBar);
+    CHECK (o.hitsMaster == 7, "repeats retrigger");
+    pr.loops[0].slicing.declickMs = 3.f;
+    o = run (pr, m, kBar);
+    CHECK (o.at (beat (1) + (int) kStep) < 0.05f && near (o.at (beat (1) + (int) kStep + 400), 0.2f), "repeat boundary is de-clicked");
+
+    pr = quarters();
+    pr.pattern.cells[0].fadeIn = 0.5f;
+    pr.pattern.cells[1].fadeOut = 0.5f;
+    pr.pattern.cells[2].gainDb = -6.0206f;
+    o = run (pr, m, kBar);
+    CHECK (near (o.at (kSlice / 4), 0.05f), "fade in is halfway at its midpoint");
+    CHECK (near (o.at (beat (1) + kSlice * 3 / 4), 0.1f), "fade out is halfway at its midpoint");
+    CHECK (near (o.at (beat (2) + 100), 0.15f), "cell gain");
+    pr.pattern.cells[0].curveIn = 0.5f;
+    CHECK (near (run (pr, m, kBar).at (kSlice / 4), 0.025f), "fade curve bends the ramp");
+
+    pr = quarters();
+    m.tight = 1.f;
+    o = run (pr, m, kBar);
+    CHECK (o.at (100) < 0.01f && near (o.at (kSlice / 2), 0.1f) && o.at (kSlice - 100) < 0.01f, "tight fades both ends");
+
+    m = {};
+    pr = makeProject();
+    addCell (pr, 1, 4, 0);
+    pr.pattern.swing = 1.f;
+    o = run (pr, m, kBar);
+    const int expected = (int) std::ceil (1.33 * kStep);
+    CHECK (o.at (expected - 3) == 0.f && o.at (expected + 3) > 0.05f, "swing delays an off step");
+
+    pr = makeProject();
+    addCell (pr, 0, 2, 3);                            // 2 steps = 11025: pitch up an octave halves it
+    pr.pattern.cells[0].pitch = 12;
+    o = run (pr, m, kBar);
+    CHECK (near (o.at (kSlice / 2 - 200), 0.4f) && o.at (kSlice / 2 + 200) == 0.f, "cell pitch changes the rate");
+
+    pr = makeProject();                               // overlapping long slice is choked by the next hit
+    addCell (pr, 0, 1, 0);
+    addCell (pr, 1, 1, 1);
+    o = run (pr, m, kBar);
+    CHECK (near (o.at ((int) kStep + 400), 0.2f), "next hit chokes the previous one");
+}
+
+static void testMacros()
+{
+    auto pr = quarters();
+    Macros m;
+    m.chance = 0.f;
+    CHECK (silent (run (pr, m, kBar).dry), "chance 0 is silent");
+    m.chance = 0.5f;
+    const int hits = run (pr, m, 16 * kBar).hitsMaster;
+    CHECK (hits > 16 && hits < 48, "chance 0.5 drops about half");
+
+    m = {};
+    m.nudge = 1.f;
+    auto o = run (pr, m, 4 * kBar);
+    bool allChanged = true;
+    for (int lap = 0; lap < 4; ++lap)
+        for (int i = 0; i < 4; ++i)
+        {
+            const float v = o.at (lap * kBar + beat (i) + 100);
+            allChanged = allChanged && v > 0.05f && ! near (v, 0.1f * (float) (i + 1));
+        }
+    CHECK (allChanged, "nudge 1 always plays another slice");
+    CHECK (identical (o.dry, run (pr, m, 4 * kBar).dry), "same run twice is identical");
+
+    m = {};
+    m.rndPitch = 0.5f;
+    m.scale = 1;                                      // octaves
+    m.bipolar = false;
+    pr = makeProject();
+    addCell (pr, 0, 16, 0);
+    o = run (pr, m, 8 * kBar);
+    int shortened = 0;
+    for (int lap = 0; lap < 8; ++lap)
+        shortened += o.at (lap * kBar + kSlice * 3 / 4) == 0.f ? 1 : 0;
+    CHECK (shortened > 0 && shortened < 8, "random pitch varies per lap and only goes up");
+}
+
+static void testBusesAndMix()
+{
+    auto pr = quarters();
+    pr.pattern.cells[0].bus1 = true;
+    pr.pattern.cells[1].bus2 = true;
+    auto o = run (pr, {}, kBar);
+    CHECK (near (o.send1.getSample (0, 100), 0.1f) && near (o.at (100), 0.1f), "bus 1 gets a copy");
+    CHECK (near (o.send2.getSample (0, beat (1) + 100), 0.2f) && o.send1.getSample (0, beat (1) + 100) == 0.f, "bus 2");
+    CHECK (o.hitsBus1 == 1, "bus hit list");
+
+    pr.loops[0].mute = true;
+    CHECK (silent (run (pr, {}, kBar).dry), "mute");
+    pr.loops[0].mute = false;
+    pr.loops[1] = pr.loops[0];
+    pr.loops[1].id = 2;
+    pr.loops[1].solo = true;
+    CHECK (silent (run (pr, {}, kBar).dry), "solo of another loop silences this one");
+    pr.loops[0].solo = true;
+    CHECK (! silent (run (pr, {}, kBar).dry), "soloed loop plays");
+
+    pr = quarters();
+    pr.loops[0].gainDb = -6.0206f;
+    CHECK (near (run (pr, {}, kBar).at (100), 0.05f), "loop gain");
+
+    pr = quarters();                                  // stretched audio takes over when present
+    auto proc = std::make_shared<Sample> (*pr.loops[0].source);
+    proc->audio.applyGain (2.f);
+    pr.loops[0].processed = proc;
+    pr.loops[0].pStarts = pr.loops[0].starts;
+    pr.loops[0].pEnd = pr.loops[0].end;
+    pr.loops[0].pId = 7;
+    CHECK (near (run (pr, {}, kBar).at (100), 0.2f), "processed buffer is used");
+}
+
+static void testMidiAndPreview()
+{
+    const auto pr = quarters();
+    auto o = run (pr, {}, 20000, 512, false, { { 100, kRootNote + 2, true } });
+    CHECK (o.at (50) == 0.f && near (o.at (300), 0.3f), "midi note plays the mapped slice");
+    o = run (pr, {}, 20000, 512, false, { { 0, kRootNote, true }, { 0, kRootNote + 1, true } });
+    CHECK (near (o.at (300), 0.3f), "midi is polyphonic");
+    o = run (pr, {}, 20000, 512, false, { { 0, kRootNote, true }, { 2000, kRootNote, false } });
+    CHECK (near (o.at (1900), 0.1f) && o.at (2000 + 300) == 0.f && o.at (2000 + 100) > 0.f, "note off releases over 5 ms");
+    o = run (pr, {}, 20000, 512, false, { { 0, kRootNote + 40, true }, { 0, 10, true } });
+    CHECK (silent (o.dry), "unmapped notes are ignored");
+
+    Player p;
+    p.prepare (kTestSr);
+    p.preview ({ 0, 3 });
+    o = run (pr, {}, 4096, 512, false, {}, &p);
+    CHECK (near (o.at (300), 0.4f) && o.hitsMaster == 0, "preview a slice");
+    p.preview ({ 0, -1 });
+    o = run (pr, {}, 3 * kSlice, 512, false, {}, &p);
+    CHECK (near (o.at (2 * kSlice + 300), 0.3f), "preview the whole loop");
+    p.stopPreview();
+    o = run (pr, {}, 4096, 512, false, {}, &p);
+    CHECK (o.at (1000) == 0.f && p.activeVoices() == 0, "preview stops");
+
+    std::vector<Note> many;
+    for (int i = 0; i < 40; ++i)
+        many.push_back ({ i, kRootNote + i % 4, true });
+    Player q;
+    q.prepare (kTestSr);
+    run (pr, {}, 512, 512, false, many, &q);
+    CHECK (q.activeVoices() == kVoices, "voices are capped at 28");
+
+    auto swapped = quarters();                        // audio replaced under playing voices
+    swapped.loops[0].id = 99;
+    o = run (swapped, {}, 512, 512, false, {}, &q);
+    CHECK (q.activeVoices() == 0 && silent (o.dry), "replaced audio drops its voices");
+}
+
+static void testGuide()
+{
+    auto pr = makeProject();                          // no cells: only the guide sounds
+    CHECK (silent (run (pr, {}, kBar).guide), "guide none is silent");
+
+    for (auto type : { GuideType::Kick, GuideType::House, GuideType::DnB, GuideType::Dubstep, GuideType::Rhythm })
+    {
+        pr.guide = { type, 0.f, 1.f };
+        const auto o = run (pr, {}, kBar);
+        CHECK (rmsOf (o.guide, 0, 3000) > 0.1f, guideName (type));
+        CHECK (silent (o.dry), "guide never enters the sampler output");
+        bool kicksDuck = true;
+        for (int step = 0; step < 16; ++step)
+            if (guideHit (type, kDrumKick, step))
+                kicksDuck = kicksDuck && o.duck[(size_t) ((int) (step * kStep) + 200)] < 0.1f;
+        CHECK (kicksDuck, "duck dips on every kick");
+    }
+
+    pr.guide = { GuideType::Kick, 0.f, 1.f };
+    auto o = run (pr, {}, kBar);
+    CHECK (o.duck[(size_t) beat (1) - 100] > 0.9f, "duck recovers before the next kick");
+    pr.guide.duck = 0.f;
+    o = run (pr, {}, kBar);
+    CHECK (o.duck[200] == 1.f, "duck 0 does nothing");
+    pr.guide = { GuideType::None, 0.f, 1.f };
+    CHECK (run (pr, {}, kBar).duck[200] == 1.f, "no guide, no duck");
+    pr.guide = { GuideType::Kick, 0.f, 1.f };
+    o = run (pr, {}, kBar, 512, false);
+    CHECK (silent (o.guide) && o.duck[200] == 1.f, "guide waits for the transport");
+}
+
+static void testRenderAndSafety()
+{
+    auto pr = quarters();
+    pr.guide = { GuideType::House, 0.f, 1.f };
+    const auto s = renderPattern (pr, {}, kTestSr, 120.0, 2, 0.5);
+    CHECK (s.dry.getNumSamples() == 2 * kBar + (int) (0.5 * kTestSr), "render: length");
+    CHECK (identical (s.dry, [&] { auto o = run (pr, {}, 2 * kBar);
+                                   o.dry.setSize (2, s.dry.getNumSamples(), true, true);
+                                   return o.dry; }()), "render: matches playback");
+    CHECK (s.dry.getMagnitude (2 * kBar + 200, 20000) == 0.f, "render: no third lap in the tail");
+
+    Macros wild;
+    wild.nudge = 1.f;
+    wild.rndPitch = 1.f;
+    wild.tight = 1.f;
+    juce::Random rng (3);
+    for (int round = 0; round < 40; ++round)
+    {
+        auto p = makeProject();
+        p.pattern.bars = 1 + rng.nextInt (2);
+        for (int i = 0; i < 6; ++i)
+            patterns::randomizeAll (p, rng);
+        p.pattern.swing = rng.nextFloat();
+        const auto o = run (p, wild, 20000, 64 + rng.nextInt (700));
+        bool finite = true;
+        for (int i = 0; i < o.dry.getNumSamples(); ++i)
+            finite = finite && std::isfinite (o.at (i)) && std::abs (o.at (i)) < 4.f;
+        if (! finite || round == 39) CHECK (finite, "fuzz: output stays finite and bounded");
+        if (! finite) break;
+    }
+
+    CHECK (allocations == 0, "process() makes no C++ allocations");
+}
+
+int main()
+{
+    testSequencer();
+    testBlockSizeIndependence();
+    testCellFeatures();
+    testMacros();
+    testBusesAndMix();
+    testMidiAndPreview();
+    testGuide();
+    testRenderAndSafety();
+    return testResult();
+}
