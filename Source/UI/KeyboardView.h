@@ -1,6 +1,7 @@
 #pragma once
 
-// The Keyboard tab: four octaves (C1..B4), each key playing one slice.
+// The Keyboard tab: four octaves (C1..B4), each key playing one slice. The strip at the top shows
+// the slice of the key under the mouse, or of the last key played.
 #include "Theme.h"
 #include "../Core/Patterns.h"
 
@@ -10,7 +11,7 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
 {
     Context& ctx;
     Btn shuffle { "Randomize keys", {} }, reset { "Reset keys", {} };
-    int pressed = -1, dropKey = -1;
+    int pressed = -1, dropKey = -1, hoverKey = -1, lastKey = -1;
     uint64_t held = 0;                // one bit per key, as last drawn
 
     explicit KeyboardView (Context& c) : ctx (c)
@@ -27,16 +28,30 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         static const int w[12] { 0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6 };
         return (key / 12) * 7 + w[key % 12];
     }
+    static juce::String noteName (int key)
+    {
+        static const char* names[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        return juce::String (names[key % 12]) + juce::String (1 + key / 12);
+    }
+
+    // Keys held by the mouse or by MIDI; a newly pressed one becomes the key shown in the strip.
     void tick()
     {
         uint64_t now = 0;
         for (int k = 0; k < cs::kKeys; ++k)
             if (ctx.proc.keyboard.isNoteOnForChannels (0xffff, cs::kRootNote + k))
                 now |= uint64_t (1) << k;
-        if (now != held) { held = now; repaint(); }
+        if (now == held) return;
+        for (int k = 0; k < cs::kKeys; ++k)
+            if (((now & ~held) >> k) & 1) { lastKey = k; break; }
+        held = now;
+        repaint();
     }
 
-    juce::Rectangle<float> keys() const { return getLocalBounds().toFloat().reduced (10.f).withTrimmedTop (34.f); }
+    int focusKey() const { return hoverKey >= 0 ? hoverKey : lastKey; }
+
+    juce::Rectangle<int> strip() const { return { 256, 8, getWidth() - 266, 40 }; }
+    juce::Rectangle<float> keys() const { return getLocalBounds().toFloat().reduced (10.f).withTrimmedTop (46.f); }
 
     juce::Rectangle<float> keyBounds (int key) const
     {
@@ -55,11 +70,51 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         return -1;
     }
 
+    // The focused key's slice, zoomed in, with where it sits in its loop underneath.
+    void paintStrip (juce::Graphics& g) const
+    {
+        const auto area = strip();
+        box (g, area, col::space);
+        const int key = focusKey();
+        const auto ref = key >= 0 ? ctx.view.keyMap[(size_t) key] : cs::SliceRef {};
+        if (! cs::patterns::refExists (ctx.view, ref))
+        {
+            drawText (g, key >= 0 ? noteName (key) + juce::String::fromUTF8 ("  \xc2\xb7  no slice on this key")
+                                  : juce::String ("Point at a key to see its slice.  Drag a slice from a circle onto a key; right-click clears it."),
+                      area, col::dim, 12.f);
+            return;
+        }
+
+        const auto& l = ctx.view.loops[(size_t) ref.loop];
+        const int n = (int) l.starts.size();
+        const int from = l.starts[(size_t) ref.slice];
+        const int to = ref.slice + 1 < n ? l.starts[(size_t) ref.slice + 1] : l.end;
+        const auto colour = sliceColour (ref.loop, (float) ref.slice / (float) n);
+
+        auto r = area.reduced (8, 4);
+        auto label = r.removeFromLeft (200);
+        drawText (g, noteName (key) + juce::String::fromUTF8 ("  \xc2\xb7  Slice ") + juce::String (ref.slice + 1),
+                  label.removeFromTop (16), col::text, 12.f, juce::Justification::centredLeft, true);
+        drawText (g, juce::String ((to - from) / l.source->sampleRate, 2) + juce::String::fromUTF8 (" s  \xc2\xb7  ") + l.name,
+                  label, col::dim, 11.f, juce::Justification::centredLeft);
+
+        auto wave = r.toFloat();
+        const auto where = wave.removeFromBottom (3.f);
+        g.setColour (colour);
+        drawWave (g, *l.source, from, to, wave.withTrimmedBottom (2.f));
+
+        const float length = (float) juce::jmax (1, l.source->length());
+        g.setColour (col::line);
+        g.fillRect (where);
+        g.setColour (colour);
+        g.fillRect (where.getX() + where.getWidth() * (float) from / length, where.getY(),
+                    juce::jmax (2.f, where.getWidth() * (float) (to - from) / length), where.getHeight());
+    }
+
     void paint (juce::Graphics& g) override
     {
         box (g, getLocalBounds(), col::panel);
-        drawText (g, "C1 - B4.  Drag a slice from a circle onto a key.  Right-click clears a key.",
-                  { 260, 8, getWidth() - 270, 26 }, col::dim, 12.f, juce::Justification::centredRight);
+        paintStrip (g);
         for (bool black : { false, true })
             for (int k = 0; k < cs::kKeys; ++k)
             {
@@ -82,18 +137,27 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
                     g.setColour (col::warn.withAlpha (0.7f));
                     g.fillRect (r);
                 }
-                g.setColour (col::line);
-                g.drawRect (r, 1.f);
+                g.setColour (k == focusKey() ? col::accent : col::line);
+                g.drawRect (r, k == focusKey() ? 2.f : 1.f);
                 if (k % 12 == 0)
-                    drawText (g, "C" + juce::String (1 + k / 12), r.toNearestInt().withTrimmedBottom (38).removeFromBottom (16), col::space, 10.f);
+                    drawText (g, noteName (k), r.toNearestInt().withTrimmedBottom (38).removeFromBottom (16), col::space, 10.f);
             }
     }
 
     void resized() override
     {
-        shuffle.setBounds (10, 8, 130, 26);
-        reset.setBounds (146, 8, 100, 26);
+        shuffle.setBounds (10, 15, 130, 26);
+        reset.setBounds (146, 15, 100, 26);
     }
+
+    void setHover (int key)
+    {
+        if (key == hoverKey) return;
+        hoverKey = key;
+        repaint();
+    }
+    void mouseMove (const juce::MouseEvent& e) override { setHover (keyAt (e.position)); }
+    void mouseExit (const juce::MouseEvent&) override   { setHover (-1); }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -116,8 +180,13 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
     }
 
     bool isInterestedInDragSource (const SourceDetails& d) override { return draggedSlice (d.description).valid(); }
-    void itemDragMove (const SourceDetails& d) override { dropKey = keyAt (d.localPosition.toFloat()); repaint(); }
-    void itemDragExit (const SourceDetails&) override   { dropKey = -1; repaint(); }
+    void itemDragMove (const SourceDetails& d) override
+    {
+        dropKey = keyAt (d.localPosition.toFloat());
+        hoverKey = dropKey;
+        repaint();
+    }
+    void itemDragExit (const SourceDetails&) override { dropKey = hoverKey = -1; repaint(); }
     void itemDropped (const SourceDetails& d) override
     {
         const auto ref = draggedSlice (d.description);

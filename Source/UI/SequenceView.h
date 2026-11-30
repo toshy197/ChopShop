@@ -257,8 +257,8 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
             }
             downValue = zone == Zone::curveIn ? c.curveIn : zone == Zone::curveOut ? c.curveOut : 0.f;
             const auto ref = pat::refOf (ctx.view, c);
-            // heard the way the sequence plays it: at the cell's pitch and gain
-            if (zone == Zone::body && ref.valid()) ctx.proc.engine.player.preview (ref, (float) c.pitch, c.gainDb);
+            // heard the way the sequence plays it: at the cell's pitch and gain, through its buses
+            if (zone == Zone::body && ref.valid()) ctx.proc.engine.player.preview (ref, (float) c.pitch, c.gainDb, c.bus1, c.bus2);
         }
         else if (e.mods.isPopupMenu())   // right click on a gap: lock it
         {
@@ -414,7 +414,7 @@ struct CellBar : juce::Component
         {
             const int i = ctx.selectedCell;
             ctx.edit ([this, i] (cs::Project& p) { pat::shuffleCell (p, i, ctx.proc.random()); });
-            if (auto* k = cell()) ctx.proc.engine.player.preview (pat::refOf (ctx.view, *k), (float) k->pitch, k->gainDb);
+            if (auto* k = cell()) ctx.proc.engine.player.preview (pat::refOf (ctx.view, *k), (float) k->pitch, k->gainDb, k->bus1, k->bus2);
         };
         copy.onClick = [this] { const int i = ctx.selectedCell; ctx.edit ([i] (cs::Project& p) { pat::copyToNext (p, i); }); };
         remove.onClick = [this]

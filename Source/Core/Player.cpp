@@ -129,11 +129,12 @@ void Player::reset()
     voicesActive = 0;
 }
 
-void Player::preview (SliceRef ref, float semis, float gainDb) noexcept
+void Player::preview (SliceRef ref, float semis, float gainDb, bool bus1, bool bus2) noexcept
 {
     if (ref.loop < 0) return;
     previewSemis = semis;
     previewGain = juce::Decibels::decibelsToGain (gainDb, -60.f);
+    previewSends = (bus1 ? 1 : 0) | (bus2 ? 2 : 0);
     previewRequest = 1 + ref.loop + kMaxLoops * (juce::jmax (-1, ref.slice) + 1);
 }
 
@@ -309,7 +310,11 @@ void Player::start (const Project& pr, const Macros& m, const Event& e)
         v.note = e.note;
     }
     else
+    {
         v.lane = Lane::preview;
+        v.bus1 = e.bus1;
+        v.bus2 = e.bus2;
+    }
 
     freeVoice() = v;
 
@@ -426,6 +431,9 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
             e.ref = { (request - 1) % kMaxLoops, (request - 1) / kMaxLoops - 1 };
             e.semis = previewSemis.load();
             e.gain = previewGain.load();
+            const int sends = previewSends.load();
+            e.bus1 = (sends & 1) != 0;
+            e.bus2 = (sends & 2) != 0;
             if (pr.loops[(size_t) e.ref.loop].loaded())
                 push (e);
         }

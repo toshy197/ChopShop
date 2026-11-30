@@ -455,7 +455,13 @@ int main (int argc, char** argv)
         CHECK (view.keyMap[13] == (SliceRef { 1, 2 }), "drop a slice on a key");
         click (root.keyboard, root.keyboard.keyBounds (40).getCentre(), ModifierKeys::rightButtonModifier);
         CHECK (! view.keyMap[40].valid(), "right-click clears a key");
+        auto& kb = root.keyboard;
+        kb.mouseMove (mouse (kb, kb.keyBounds (13).getCentre(), kb.keyBounds (13).getCentre(), {}));
+        CHECK (kb.focusKey() == 13, "keyboard: pointing at a key shows its slice");
         snapshot (*editor, "12_keyboard");
+        kb.mouseExit (mouse (kb, { -5.f, -5.f }, { -5.f, -5.f }, {}));
+        click (kb, kb.keyBounds (2).getCentre());
+        CHECK (kb.focusKey() == 2, "keyboard: the last key played stays shown");
 
         // effects
         click (root.tabs[2]);

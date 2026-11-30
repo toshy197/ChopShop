@@ -71,6 +71,7 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 - MIDI C1–B4 plays one slice per key.
 - Drag a slice from a circle onto a key to assign it; right-click a key to clear it.
 - *Randomize keys* and *Reset keys*.
+- Keys play the slice dry: bus sends belong to sequence cells. Effects on the master chain apply to keys too.
 
 **Getting audio out**
 - *Drag Audio to DAW* renders the sequence with effects to a 24-bit WAV, plus a 2 s tail. Right-click it to choose 1, 2, 4 or 8 passes.
@@ -87,7 +88,8 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 | Sequence | double-click | cut a cell or add one; on a handle, reset it |
 | Sequence | right-click | lock or unlock a cell (also an empty gap) |
 | Sequence | drag a cell onto another | swap their contents |
-| Sequence | click a cell | hear it with its own pitch and gain |
+| Sequence | click a cell | hear it with its own pitch, gain and bus sends |
+| Keyboard | point at or play a key | the strip above shows its slice and where it sits in the loop |
 | Sequence | Ctrl + drag a handle or value | apply the change to every cell |
 | Any value | double-click / Shift + drag | reset / fine adjustment |
 | Any value | mouse wheel | one step per notch (semitone, repeat, grid size...) |
@@ -143,7 +145,7 @@ These choices are not documented anywhere else and may differ from what you expe
 - A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
 - AU, CLAP, an installer, and macOS signing and notarisation.
 
-## Verification status (2026-11-30, v0.5.2)
+## Verification status (2026-11-30, v0.5.3)
 
 | Check | Result |
 |---|---|

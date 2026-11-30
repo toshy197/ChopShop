@@ -2,6 +2,8 @@
 #include "TestUtil.h"
 #include "PluginProcessor.h"
 #include "Core/AudioFiles.h"
+#include "Core/Fx.h"
+#include "Core/Patterns.h"
 
 using namespace cs;
 using juce::File;
@@ -208,6 +210,51 @@ static void testProcessor (const File& dir, const File& temp)
     CHECK (remembered.library.folder() == dir, "library folder is remembered");
 }
 
+// Effects heard through processBlock: a send to bus 1, and an effect on the master chain.
+static void testEffectsThroughProcessor (const File& dir, const File& temp)
+{
+    auto render = [&] (const std::function<void (Project&)>& setup, bool keys)
+    {
+        auto p = std::make_unique<ChopShopProcessor> (temp.getChildFile ("fx_settings"));
+        p->setPlayConfigDetails (0, 2, kSr, 256);
+        p->prepareToPlay (kSr, 256);
+        p->loadLoop (dir.getChildFile ("Perc/hits_a.wav"));
+        p->shared.edit ([&] (Project& pr) { patterns::layOutInOrder (pr, 0); setup (pr); });
+        p->worker.update (120.0);
+        Head head;
+        if (keys)
+        {
+            const auto note = juce::MidiMessage::noteOn (1, kRootNote + 2, 1.0f);
+            return run (*p, (int) (2 * kSr), 256, nullptr, &note);
+        }
+        p->setPlayHead (&head);
+        auto out = run (*p, (int) (2 * kSr), 256, &head);
+        p->setPlayHead (nullptr);
+        return out;
+    };
+    auto difference = [] (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+    {
+        float worst = 0.f;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < a.getNumSamples(); ++i)
+                worst = juce::jmax (worst, std::abs (a.getSample (c, i) - b.getSample (c, i)));
+        return worst;
+    };
+
+    const auto plain = render ([] (Project&) {}, false);
+    const auto sent = render ([] (Project& pr) { for (auto& c : pr.pattern.cells) c.bus1 = true; }, false);
+    const auto master = render ([] (Project& pr) { pr.chains[2].slots[0] = defaultSlot (FxType::Distortion); }, false);
+    std::printf ("effects through processBlock: send to bus 1 %.4f, distortion on master %.4f\n",
+                 difference (plain, sent), difference (plain, master));
+    CHECK (peak (plain) > 0.05f && difference (plain, sent) > 0.01f, "processor: a send to bus 1 is heard");
+    CHECK (difference (plain, master) > 0.01f, "processor: a master effect is heard");
+
+    const auto keyPlain = render ([] (Project&) {}, true);
+    const auto keyMaster = render ([] (Project& pr) { pr.chains[2].slots[0] = defaultSlot (FxType::Distortion); }, true);
+    const auto keySent = render ([] (Project& pr) { for (auto& c : pr.pattern.cells) c.bus1 = true; }, true);
+    std::printf ("keys: master effect %.4f, cells sent to bus 1 %.4f\n", difference (keyPlain, keyMaster), difference (keyPlain, keySent));
+}
+
 int main()
 {
     const juce::ScopedJuceInitialiser_GUI gui;
@@ -217,6 +264,7 @@ int main()
 
     testLibrary (lib, temp);
     testProcessor (lib, temp);
+    testEffectsThroughProcessor (lib, temp);
 
     temp.deleteRecursively();
     return testResult();

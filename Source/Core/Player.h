@@ -46,8 +46,8 @@ public:
                   const PlayerOutput&, int numSamples);
 
     // From any thread: audition a slice (slice < 0 plays the whole loop), optionally with a cell's
-    // pitch and gain. stopPreview() ends it.
-    void preview (SliceRef ref, float semis = 0.0f, float gainDb = 0.0f) noexcept;
+    // pitch, gain and bus sends. stopPreview() ends it.
+    void preview (SliceRef ref, float semis = 0.0f, float gainDb = 0.0f, bool bus1 = false, bool bus2 = false) noexcept;
     void stopPreview() noexcept;
 
     const HitList& hits (int chain) const noexcept { return hitLists[(size_t) chain]; }
@@ -85,6 +85,7 @@ private:
         SliceRef ref;
         int note = 0, drum = 0, length = 0;
         float semis = 0.0f, gain = 1.0f;
+        bool bus1 = false, bus2 = false;   // previews only; sequencer hits read their cell
         const Cell* cell = nullptr;
     };
 
@@ -119,6 +120,7 @@ private:
 
     std::atomic<int> previewRequest { 0 };
     std::atomic<float> previewSemis { 0.0f }, previewGain { 1.0f };
+    std::atomic<int> previewSends { 0 };   // bit 0: bus 1, bit 1: bus 2
     std::atomic<float> playhead { -1.0f };
     std::atomic<int> lastLoop { -1 }, lastSlice { -1 }, voicesActive { 0 };
 };
