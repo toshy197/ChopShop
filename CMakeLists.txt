@@ -1,0 +1,83 @@
+cmake_minimum_required(VERSION 3.22)
+project(ChopShop VERSION 0.2.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# static CRT: the plugin loads on machines without the VC++ redistributable
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+option(CHOPSHOP_BUILD_PLUGIN "Build the VST3 / Standalone targets" ON)
+option(CHOPSHOP_BUILD_TESTS  "Build the headless tests" ON)
+set(JUCE_DIR "" CACHE PATH "Existing JUCE 8 checkout. Empty = fetch from GitHub.")
+
+if(JUCE_DIR)
+    add_subdirectory(${JUCE_DIR} juce EXCLUDE_FROM_ALL)
+else()
+    include(FetchContent)
+    FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+                              GIT_TAG 8.0.4 GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(juce)
+endif()
+
+# ---- core ------------------------------------------------------------------------------------
+# An INTERFACE target: JUCE modules must be compiled once per final binary, not into a static lib.
+add_library(ChopShopCore INTERFACE)
+target_sources(ChopShopCore INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Slicer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Engine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Model.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Render.cpp)
+target_include_directories(ChopShopCore INTERFACE Source third_party third_party/signalsmith-stretch)
+target_compile_definitions(ChopShopCore INTERFACE
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    JUCE_REPORT_APP_USAGE=0)
+target_link_libraries(ChopShopCore INTERFACE
+    juce::juce_audio_basics juce::juce_audio_formats juce::juce_core
+    juce::juce_data_structures juce::juce_dsp)
+
+# ---- tests -----------------------------------------------------------------------------------
+if(CHOPSHOP_BUILD_TESTS)
+    enable_testing()
+    function(chopshop_add_test name source)
+        juce_add_console_app(${name} PRODUCT_NAME "${name}")
+        target_sources(${name} PRIVATE ${source})
+        target_link_libraries(${name} PRIVATE ChopShopCore
+            juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+        add_test(NAME ${name} COMMAND ${name})
+    endfunction()
+
+    chopshop_add_test(ChopShopCoreTest Tests/CoreTest.cpp)
+endif()
+
+# ---- plugin ----------------------------------------------------------------------------------
+if(CHOPSHOP_BUILD_PLUGIN)
+    juce_add_plugin(ChopShop
+        COMPANY_NAME "ChopShop"
+        PLUGIN_MANUFACTURER_CODE Chop
+        PLUGIN_CODE Chsh
+        FORMATS VST3 Standalone
+        PRODUCT_NAME "ChopShop"
+        IS_SYNTH TRUE
+        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_OUTPUT FALSE
+        NEEDS_CURL FALSE
+        NEEDS_WEB_BROWSER FALSE
+        VST3_CATEGORIES Instrument Sampler
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+
+    target_sources(ChopShop PRIVATE
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp)
+
+    target_link_libraries(ChopShop
+        PRIVATE
+            ChopShopCore
+            juce::juce_audio_processors juce::juce_audio_utils
+            juce::juce_gui_basics juce::juce_gui_extra
+        PUBLIC
+            juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+endif()
