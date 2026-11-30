@@ -100,19 +100,19 @@ You need CMake 3.22 or newer and a C++17 compiler. JUCE 8.0.4 is fetched from Gi
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --parallel
+cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure
 ```
 
 Output goes to `build/ChopShop_artefacts/Release/VST3/ChopShop.vst3` and `.../Standalone/`.
 
-- **Linux:** install `pkg-config libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev`. The editor test creates GUI components, so on a headless machine run the tests under `xvfb-run`.
-- **macOS:** add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` for a universal binary. The build is not notarised, so a downloaded copy needs `xattr -dr com.apple.quarantine ChopShop.vst3`.
 - **Windows without Visual Studio:**
   - `env.ps1` puts a portable MSVC, Windows SDK, CMake, Ninja and git on `PATH`. By default it looks in `E:\chopshop-tools`; set `CHOPSHOP_TOOLS` to use another folder.
   - `.\build.ps1 -Test` then configures, builds and tests into `E:\chopshop-build`.
 
-`.github/workflows/build.yml` builds and tests on Windows, macOS and Linux, then uploads the VST3 from each.
+`.github/workflows/build.yml` builds and tests on Windows when a `v*` tag is pushed, and publishes a GitHub release with the VST3. It can also be run by hand from the Actions tab. Plain pushes do not run it.
+
+Only Windows is built and maintained. The code is plain JUCE and C++17, but macOS and Linux are not supported.
 
 ### Tests
 
@@ -143,7 +143,7 @@ These choices are not documented anywhere else and may differ from what you expe
 - A refresh button next to the drag button.
 - Library tags.
 - A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
-- AU, CLAP, an installer, and macOS signing and notarisation.
+- AU, CLAP, an installer, macOS and Linux.
 
 ## Verification status (2026-11-30, v0.5.3)
 
@@ -155,11 +155,10 @@ These choices are not documented anywhere else and may differ from what you expe
 | CPU (development machine, 44.1 kHz) | Full effects rack: about 10 % of one core. Stopped, default effects: 0.06 %. Playing with nothing sent to the buses: 0.1 %. |
 
 Not checked yet:
-- macOS and Linux builds. They are covered by CI, but CI has not run.
 - How it sounds by ear.
 - Slicing and key detection on a wide range of real loops.
 - Dragging a file out to every DAW.
-- File and folder choosers and dropping files from the OS on every platform.
+- File and folder choosers and dropping files from Explorer.
 - CPU use at 96 and 192 kHz.
 
 ## Layout
