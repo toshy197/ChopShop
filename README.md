@@ -1,23 +1,173 @@
 # ChopShop
 
-Slicer sampler plugin (JUCE 8, C++17): VST3 + Standalone.
+A loop slicer and pattern sampler: VST3 and Standalone, built with JUCE 8.0.4 and C++17.
 
-## What it does
-- Load or drop a loop. Slice by **Transient**, **RMS**, **Grid** or **Count**.
-- Step sequencer (8/16/32/64 x 1/16) that rearranges slices. **Re-roll** randomises unlocked steps; shift/right-click a step to **lock** it. **Original** restores slice order.
-- Per slice: **pitch**, **ratchet** (1-4), **fade**, **split**, **send** (dry / bus A / bus B). Drag slice markers to move them.
-- Feel: **Chance**, **Nudge** (random late timing, up to 40 ms), **R. Pitch** (random +-12 st), **Tighten** (gates each hit shorter than its step).
-- Bus A: multimode filter + drive. Bus B: feedback delay + reverb.
-- MIDI: C1 (36) plays slice 1, C#1 slice 2, ... ("MIDI gate" stops a slice on note-off).
-- **Match tempo**: varispeed (repitch) of the loop to the host tempo. No time-stretch.
-- **Drag to DAW**: bounces the pattern (1-8 bars + 2 s tail, FX included) to a 24-bit WAV and starts an external file drag.
-- State saves the audio (FLAC), slices, edits and pattern inside the project.
+Load up to four loops. ChopShop slices them, stretches them to the host tempo, puts them in the same key, and builds a step sequence from the slices. You can reshuffle the sequence, edit it, run it through effects, and drag the result into your DAW as a WAV file.
 
-## Build
-Needs CMake 3.22+, a C++17 compiler, and on Linux: ALSA, freetype, fontconfig, X11 (+Xrandr, Xinerama, Xcursor), GL, curl dev packages.
+No third-party samples are included. Everything you hear comes from your own files, apart from the built-in synthesised guide drums.
 
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release            # fetches JUCE 8.0.4
-    cmake -S . -B build -DJUCE_DIR=/path/to/JUCE              # or use a local checkout
-    cmake --build build --target ChopShop_VST3 ChopShop_Standalone ChopShopTests
+## Features
 
-Headless core test only: `-DCHOPSHOP_BUILD_PLUGIN=OFF`, then run `build/ChopShopTests_artefacts/ChopShopTests`.
+**Loops**
+- Up to 4 loops. Add them from the Sound Lib, with *Open file*, or by dropping files onto the window.
+- Tempo and key are detected on load. Both can be corrected by hand: tempo, ÷2, ×2, key root, Min/Maj, and *Auto* to detect the key again.
+- Loops are time-stretched to the host tempo with Signalsmith Stretch. Loops 2–4 are pitch-shifted to the key of the first loop. Each loop also has its own pitch (±24 st), gain, solo and mute.
+
+**Slicing**
+- Five modes:
+  - Transient: sensitivity, plus a minimum gap of off, 1/32, 1/16, 1/8 or 1/4.
+  - RMS: sensitivity.
+  - Fixed: number of slices.
+  - Grid: BPM and note value.
+  - One Shot: the whole loop as one slice.
+- Every mode has a range (from / to) and a de-click time. The slice count updates as you change settings; nothing changes until *Apply Slicing*.
+- Up to 288 slices per loop. Double-click the waveform to add or remove a marker.
+
+**Sequence**
+- 13 rhythm presets and 13 slice patterns.
+- Length 1–8 bars, grid 1/4–1/32, time signature 1–16 / 1, 2, 4, 8 or 16, swing, and *Lock len*.
+- The shift arrows have two modes. *Grid* moves the whole sequence one step. *Slice* keeps the rhythm and moves the sounds one cell along.
+- Each cell has a slice, gate, repeats (1–8), fade in and out with curves, gain, pitch, and sends to bus 1 and bus 2.
+- *Randomize* picks a new pattern. *Slices* gives new slices but keeps the rhythm and its repetition structure. *Samples* swaps in other loops from the library. Locked cells survive all three.
+- *Rnd / Clear* randomises or clears fades, gates, repeats, slice pitch and bus sends.
+
+**Macros**
+| Macro | What it does |
+|---|---|
+| Gate | How strongly each cell's gate applies. |
+| Nudge | Chance that a step plays a different slice. Up to 75 % it takes a neighbouring slice; above that, any slice of any loop. |
+| Chance | Chance that a step plays at all. |
+| Tight | Bipolar, off at centre. Left ends hits early with a fade out; right fades them in. |
+| Rnd Pitch | Random pitch per step, up to ±24 st. |
+
+The `...` button next to the macros opens the Rnd Pitch settings:
+- 13 scales.
+- Up-and-down or up-only.
+- A note keyboard that starts on the project key. Clicking a note makes a custom scale.
+
+**Guide drums**
+- Synthesised reference grooves: Kick, House, Drum & Bass, Dubstep Simple, Dubstep Complex, Riddim, Trap and Metronome. Each has its own volume.
+- *Duck* uses the guide's kick as a sidechain. It ducks the slices and the bus returns, but not the guide itself.
+- Neither the guide nor the duck is included in the audio dragged to the DAW.
+
+**Effects**
+- Three chains (bus 1, bus 2, master) with four slots each. Drag a slot's title to reorder it.
+
+| Effect | Modes |
+|---|---|
+| Delay | Digital, Tape, Ping Pong, Ambient |
+| Reverb | Hall, Plate, Shimmer, six convolution rooms (impulse responses synthesised in code) |
+| Dynamics | Smooth, Punch, Natural compressors, OTT |
+| Distortion | Soft Clip, Hard Clip, Fuzz, Fold, Crunch, Bit Crush |
+| Filter | LP–BP–HP morph with envelope (retriggered by each slice) and LFO |
+| Glitch | Stutter, Drop, Reverse, Octave; Free or Sync |
+| Grains | Spawn and size with random amounts, pitch, random octave, feedback; Free or Sync |
+| Shaper | Volume shapes synced to tempo, including one you draw |
+
+- By default, bus 1 holds a delay and bus 2 a reverb, both 100 % wet.
+
+**Keyboard**
+- MIDI C1–B4 plays one slice per key.
+- Drag a slice from a circle onto a key to assign it; right-click a key to clear it.
+- *Randomize keys* and *Reset keys*.
+
+**Getting audio out**
+- *Drag Audio to DAW* renders the sequence with effects to a 24-bit WAV, plus a 2 s tail. Right-click it to choose 1, 2, 4 or 8 passes.
+- The plugin state saves the loops inside the DAW project as 24-bit FLAC, along with everything else.
+- Undo / redo, 60 steps. The interface scales from 60 % to 200 %.
+
+## Gestures that are not visible on screen
+
+| Where | Gesture | Result |
+|---|---|---|
+| Circles | point at a dot | highlights and names the slice |
+| Circles | click a dot / drag a dot | preview the slice / put it on a cell or a key |
+| Circles | point at a circle | replace, solo, mute, delete, open settings |
+| Sequence | double-click | cut a cell or add one; on a handle, reset it |
+| Sequence | right-click | lock or unlock a cell (also an empty gap) |
+| Sequence | drag a cell onto another | swap their contents |
+| Sequence | Ctrl + drag a handle or value | apply the change to every cell |
+| Any value | double-click / Shift + drag | reset / fine adjustment |
+
+## Building
+
+You need CMake 3.22 or newer and a C++17 compiler. JUCE 8.0.4 is fetched from GitHub unless you pass `-DJUCE_DIR=/path/to/JUCE`.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Output goes to `build/ChopShop_artefacts/Release/VST3/ChopShop.vst3` and `.../Standalone/`.
+
+- **Linux:** install `pkg-config libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev`. The editor test creates GUI components, so on a headless machine run the tests under `xvfb-run`.
+- **macOS:** add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` for a universal binary. The build is not notarised, so a downloaded copy needs `xattr -dr com.apple.quarantine ChopShop.vst3`.
+- **Windows without Visual Studio:**
+  - `env.ps1` puts a portable MSVC, Windows SDK, CMake, Ninja and git on `PATH`. By default it looks in `E:\chopshop-tools`; set `CHOPSHOP_TOOLS` to use another folder.
+  - `.\build.ps1 -Test` then configures, builds and tests into `E:\chopshop-build`.
+
+`.github/workflows/build.yml` builds and tests on Windows, macOS and Linux, then uploads the VST3 from each.
+
+### Tests
+
+Six headless test programs live in `Tests/`: Core, Project, Player, Fx, Processor and UI.
+- The UI test drives the real editor with synthetic mouse events and drops.
+- `ChopShopUiTest <folder>` also writes a PNG of each screen.
+- The Player test checks that output is identical across block sizes.
+- The Player and Fx tests check that processing makes no C++ allocations.
+
+## Our own decisions
+
+These choices are not documented anywhere else and may differ from what you expect:
+
+- **Randomness is repeatable.** Chance, Nudge and Rnd Pitch come from a hash of the pass, the step and a salt. Each pass of the loop differs from the last, but the same state always renders the same audio. Dragging to the DAW gives exactly what you heard, and dragging twice gives the same file.
+- **Content we wrote ourselves:** the guide grooves, the preset rhythms and slice patterns, effect ranges and defaults, and duck depth and release.
+- **Inferred from tooltips:** Nudge's "neighbouring slice" below 75 %, how far Tight cuts or fades, the meaning of *Shift by slice*, and custom scales made by clicking notes.
+- **Key** is stored as the minor tonic, so C Maj and A Min count as the same key when matching. The Min/Maj choice only changes the name shown.
+- **Tempo detection** assumes the loop is 1, 2, 4, 8 or 16 bars of 4/4, and picks the tempo closest to 130 BPM within 70–180.
+- **Transient slicing** uses an energy-rise detector. It can miss onsets that do not raise the overall level, such as a legato vocal or a hat over a held bass.
+- **Pitch per step** (cell pitch and Rnd Pitch) is resampling, so a higher pitch also makes the slice shorter. Loop pitch, key matching and tempo use the time-stretcher instead.
+- **Grid size:** a bar must be a whole number of grid steps. Odd time signatures make the grid finer instead of drifting against the host.
+
+## Not implemented
+
+- The "Drum" toggle in slice settings: its meaning is unknown.
+- A refresh button next to the drag button.
+- Library tags.
+- A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
+- AU, CLAP, an installer, and macOS signing and notarisation.
+
+## Verification status (2026-11-30)
+
+| Check | Result |
+|---|---|
+| Windows build (MSVC 19.44) | Builds; all six test programs pass, also with `/permissive-` |
+| pluginval, strictness 10, on the Windows VST3 | Passes. Steinberg's own validator was not run. |
+| Real DAW on Windows | Loaded and used; no systematic test yet |
+| CPU | A full effects rack uses 14 % of one core at 44.1 kHz on the development machine |
+
+Not checked yet:
+- macOS and Linux builds. They are covered by CI, but CI has not run.
+- How it sounds by ear.
+- Slicing and key detection on a wide range of real loops.
+- Dragging a file out to every DAW.
+- File and folder choosers and dropping files from the OS on every platform.
+- CPU use at 96 and 192 kHz.
+
+## Layout
+
+```
+Source/Core/   engine: types, slicer, stretch, patterns, project state, player, guide, effects, library
+Source/UI/     editor, one header per area
+Source/PluginProcessor.*   host glue, parameters, transport, bounce
+Tests/         headless tests
+third_party/   Signalsmith Stretch and Signalsmith Linear (MIT, licences included)
+HANDOFF.md     original specification; this README describes the current state
+```
+
+## Licences
+
+- Signalsmith Stretch and Signalsmith Linear are MIT-licensed; see `third_party/*/LICENSE.txt`.
+- JUCE is dual-licensed, under the AGPLv3 or a commercial JUCE licence. Check the JUCE terms before you distribute binaries.
+- VST is a trademark of Steinberg Media Technologies GmbH.
