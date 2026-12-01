@@ -318,54 +318,6 @@ void SharedProject::removeMarker (int slot, int index)
     });
 }
 
-bool SharedProject::splitCell (int cell, int sample)
-{
-    const juce::ScopedLock wl (writer);
-    auto p = snapshot();
-    auto& pat = p.pattern;
-    if (cell < 0 || cell >= (int) pat.cells.size()) return false;
-    const Cell c = pat.cells[(size_t) cell];
-    const auto ref = patterns::refOf (p, c);
-    if (c.locked || c.repeats > 1 || c.length < 2 || ! patterns::refExists (p, ref)) return false;
-    auto& l = p.loops[(size_t) ref.loop];
-    const int n = (int) l.starts.size();
-    const int from = l.starts[(size_t) ref.slice];
-    const int to = ref.slice + 1 < n ? l.starts[(size_t) ref.slice + 1] : l.end;
-    if (n >= kMaxSlices || sample - from < kMinSliceSamples || to - sample < kMinSliceSamples) return false;
-
-    // when the cut sounds, in steps: the cell's real start plus the audio before the cut
-    const double samplesPerStep = l.source->sampleRate * 60.0 / juce::jmax (1.0, l.tempo) * pat.ppqPerStep();
-    const double at = c.start + c.offset + (sample - from) / samplesPerStep / std::pow (2.0, c.pitch / 12.0);
-    const int step = juce::jlimit (c.start + 1, c.endStep() - 1, juce::roundToInt (at));
-
-    // the new marker; references to later slices move up by one, as with addMarker
-    const int inserted = ref.slice + 1;
-    l.starts.insert (l.starts.begin() + inserted, sample);
-    clearProcessed (l);
-    auto bump = [&] (SliceRef& r) { if (r.loop == ref.loop && r.slice >= inserted) ++r.slice; };
-    for (auto& r : pat.pids) bump (r);
-    for (auto& r : p.keyMap) bump (r);
-
-    // the first part keeps the slice and its fade in, the second plays the new one and keeps the fade out
-    Cell right = c;
-    auto& left = pat.cells[(size_t) cell];
-    left.length = step - c.start;
-    left.fadeOut = left.curveOut = 0.f;
-    right.start = step;
-    right.length = c.endStep() - step;
-    right.offset = (float) juce::jlimit ((double) kMinCellOffset, (double) kMaxCellOffset, at - step);
-    right.fadeIn = right.curveIn = 0.f;
-    right.pid = (int) pat.pids.size();
-    pat.pids.push_back ({ ref.loop, inserted });
-    pat.cells.push_back (right);
-    pat.preset = -1;
-    patterns::sanitize (pat);
-
-    pushUndo();
-    commit (std::move (p));
-    return true;
-}
-
 void SharedProject::moveMarker (int slot, int index, int sample)
 {
     if (! slotOk (slot)) return;
@@ -454,7 +406,7 @@ juce::ValueTree SharedProject::toValueTree() const
     for (auto& r : pat.pids) pids.add (juce::String (r.loop) + ":" + juce::String (r.slice));
     for (auto& c : pat.cells)
         cells.add (join ({ c.start, c.length, c.pid, (int) c.locked, c.gate, c.repeats, c.fadeIn, c.fadeOut,
-                           c.curveIn, c.curveOut, c.gainDb, c.pitch, (int) c.bus1, (int) c.bus2, c.offset }));
+                           c.curveIn, c.curveOut, c.gainDb, c.pitch, (int) c.bus1, (int) c.bus2, c.offset, c.skip }));
     for (auto& r : p.keyMap) keys.add (juce::String (r.loop) + ":" + juce::String (r.slice));
     pt.setProperty ("pids", pids.joinIntoString (";"), nullptr);
     pt.setProperty ("cells", cells.joinIntoString (";"), nullptr);
@@ -589,6 +541,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
                 c.bus1 = f[12].getIntValue() != 0;
                 c.bus2 = f[13].getIntValue() != 0;
                 c.offset = f.size() > 14 ? juce::jlimit (kMinCellOffset, kMaxCellOffset, f[14].getFloatValue()) : 0.f;
+                c.skip = f.size() > 15 ? juce::jlimit (0.f, kMaxSkipBeats, f[15].getFloatValue()) : 0.f;   // 0.8.2
                 pat.cells.push_back (c);
             }
             const auto keys = juce::StringArray::fromTokens (child.getProperty ("keys").toString(), ";", "");

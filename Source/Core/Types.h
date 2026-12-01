@@ -79,14 +79,17 @@ struct SliceRef
     bool operator!= (const SliceRef& o) const noexcept { return ! (*this == o); }
 };
 
-// How far a cell may sound before or after its grid step. In order pushes crowded slices onto later
-// steps with negative offsets, and puts one right at the end of a loop on the last step.
+// How far a cell may sound before or after its grid step. Only projects laid out "In order" by
+// versions 0.5 to 0.8.1 hold such offsets; they still play as saved, nothing makes new ones.
 constexpr float kMinCellOffset = -16.0f, kMaxCellOffset = 1.0f;
+constexpr float kMaxSkipBeats = 1024.0f;
 
 struct Cell
 {
     int start = 0, length = 1;    // grid steps
-    float offset = 0.0f;          // steps off the grid (kMinCellOffset..kMaxCellOffset): plays a slice where it sat in its loop
+    float offset = 0.0f;          // steps off the grid (kMinCellOffset..kMaxCellOffset), see above
+    float skip = 0.0f;            // beats of the loop's own tempo: where in its slice the cell starts.
+                                  // The second part of a cut cell plays on from the cut.
     int pid = -1;                 // index into Pattern::pids; -1 = empty (a locked gap)
     bool locked = false;
     float gate = 1.0f;            // 0..1 of the cell that sounds

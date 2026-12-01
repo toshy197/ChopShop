@@ -128,13 +128,10 @@ int main (int argc, char** argv)
 
         click (root.sequence.choose);
         auto* presetPanel = dynamic_cast<ui::PresetPanel*> (root.overlay->content.get());
-        CHECK (presetPanel != nullptr && presetPanel->inOrder.isVisible(), "in order button");
-        if (presetPanel != nullptr) click (presetPanel->inOrder);              // one loop: no menu
+        if (presetPanel != nullptr)
+            click (*presetPanel, presetPanel->item (2).getCentre().toFloat());   // sixteenths
         root.closeOverlay();
-        bool ordered = cells.size() == view.loops[0].starts.size();
-        for (int i = 0; ordered && i < (int) cells.size(); ++i)
-            ordered = patterns::refOf (view, cells[(size_t) i]) == (SliceRef { 0, i });
-        CHECK (ordered, "in order lays out the loop's slices");
+        CHECK (cells.size() == 16, "sixteenths for the zoom checks");
         {
             juce::MouseWheelDetails notch {};
             notch.deltaY = 0.1f;
@@ -152,17 +149,6 @@ int main (int argc, char** argv)
             grid.setView (0.0, 1.0e9);
             CHECK (! grid.zoomed(), "and back to the whole pattern");
         }
-        {
-            const auto r = grid.cellBounds (2);
-            const auto alt = ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::altModifier);
-            const auto slicesBefore = view.loops[0].starts.size(), cellsBefore = cells.size();
-            grid.mouseMove (mouse (grid, r.getCentre(), r.getCentre(), alt));
-            CHECK (grid.splitX >= 0.f, "alt shows where a cut would go");
-            snapshot (*editor, "04b_cut_guide");
-            click (grid, r.getCentre(), alt);
-            CHECK (view.loops[0].starts.size() == slicesBefore + 1 && cells.size() == cellsBefore + 1, "alt-click cuts a slice and its cell");
-            click (root.undo);
-        }
         click (root.undo);
         CHECK (cells.size() == 4 && view.pattern.preset == 0, "and undo brings the preset back");
 
@@ -172,8 +158,15 @@ int main (int argc, char** argv)
         click (grid, mid (1));
         CHECK (root.ctx.selectedCell == 1 && root.sequence.bar.isVisible(), "click selects a cell");
 
-        doubleClick (grid, mid (0));
-        CHECK (cells.size() == 5, "double-click cuts a cell");
+        const auto slicesBefore = view.loops[0].starts.size();
+        const auto firstSlice = patterns::refOf (view, cells[0]);
+        doubleClick (grid, mid (0, 0.3f));                   // 1.2 steps in: the nearest line is step 1
+        CHECK (cells.size() == 5 && cells[0].length == 1 && cells[1].start == 1 && cells[1].length == 3,
+               "double-click cuts a cell on the nearest grid line");
+        CHECK (patterns::refOf (view, cells[1]) == firstSlice && cells[1].skip > 0.f && view.loops[0].starts.size() == slicesBefore
+                   && root.ctx.selectedCell == 1,
+               "the second part plays on from the cut, the loop keeps its slices, the part is selected");
+        snapshot (*editor, "04b_cut");
         click (root.undo);
         CHECK (cells.size() == 4, "undo");
         click (root.redo);

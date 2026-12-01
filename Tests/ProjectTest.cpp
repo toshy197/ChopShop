@@ -166,7 +166,7 @@ static void testCellOps()
 
     reset();
     CHECK (p.cells.size() == 4 && p.totalSteps() == 16, "quarters");
-    sp.edit ([&] (Project& pr) { pat::addCell (pr, 2, rng); });
+    sp.edit ([&] (Project& pr) { pat::cutCell (pr, 0, 2, 120.0); });
     CHECK (p.cells.size() == 5 && p.cells[0].length == 2 && p.cells[1].start == 2 && p.cells[1].length == 2, "split");
     sp.edit ([] (Project& pr) { pat::deleteCell (pr, 1); });
     CHECK (p.cells.size() == 4 && pat::cellAt (p, 2) < 0, "delete leaves a gap");
@@ -244,98 +244,88 @@ static void testCellOps()
            "scales: list order, major and minor");
 }
 
-static void testInOrder()
+// Double-click in the sequence: a cell cut on a grid line. The loop keeps its slices.
+static void testCutCell()
 {
     SharedProject sp;
-    load (sp, 0);                                     // 8 hits over one bar at 120 BPM: one every 2 steps
-    load (sp, 1, 4);
-    auto& p = sp.project.pattern;
-    auto refAt = [&] (int cell) { return pat::refOf (sp.project, p.cells[(size_t) cell]); };
+    load (sp, 0);                                     // 8 slices over one bar at 120 BPM
+    juce::Random rng (9);
+    const auto& p = sp.project;
+    const auto& cells = sp.project.pattern.cells;
+    sp.edit ([&] (Project& pr)
+    {
+        pr.pattern.bars = 1;
+        pat::clearSequence (pr);
+        pat::applyPreset (pr, 0, rng);                // quarters: four cells of four steps
+        auto& c = pr.pattern.cells[1];                // steps 4..8
+        c.fadeIn = 0.5f;                              // two steps
+        c.fadeOut = 0.25f;                            // one step
+        c.pitch = 12;
+        c.gainDb = -3.f;
+        c.bus1 = true;
+    });
+    const auto whole = cells[1];
+    const auto ref = pat::refOf (p, whole);
 
-    sp.edit ([] (Project& pr) { pr.pattern.bars = 3; pr.pattern.cells[0].repeats = 4; pat::layOutInOrder (pr, 0); });
-    bool inPlace = p.cells.size() == 8 && p.bars == 1 && p.preset == -1;
-    for (int i = 0; inPlace && i < 8; ++i)
-        inPlace = p.cells[(size_t) i].start == 2 * i && p.cells[(size_t) i].length == 2 && refAt (i) == (SliceRef { 0, i })
-                  && p.cells[(size_t) i].repeats == 1;
-    CHECK (inPlace && wellFormed (sp.project), "in order: every slice at its place, length fits the loop");
-    bool offsets = true;                              // each slice starts 48 samples before its hit
-    for (auto& c : p.cells) offsets = offsets && c.offset <= 0.f && c.offset > -0.01f;
-    offsets = offsets && p.cells[0].offset == 0.f && p.cells[1].offset < 0.f;
-    CHECK (offsets, "in order: cells keep how far off the grid their slice is");
+    int second = -1;
+    sp.edit ([&] (Project& pr) { second = pat::cutCell (pr, 1, 7, 120.0); });
+    CHECK (second == 2 && cells.size() == 5 && cells[1].start == 4 && cells[1].length == 3 && cells[2].start == 7
+               && cells[2].length == 1 && wellFormed (p),
+           "cut: the cell in two on the grid line");
+    CHECK (pat::refOf (p, cells[2]) == ref && cells[2].pid != cells[1].pid && p.loops[0].starts.size() == 8,
+           "cut: the second part keeps the slice under its own id, the loop keeps its slices");
+    CHECK (cells[1].skip == 0.f && std::abs (cells[2].skip - 1.5f) < 1.0e-5f,
+           "cut: the second part starts where the first one stops (3 steps an octave up = 1.5 beats)");
+    CHECK (std::abs (cells[1].fadeIn * 3.f - 2.f) < 1.0e-4f && cells[1].fadeOut == 0.f && cells[2].fadeIn == 0.f
+               && std::abs (cells[2].fadeOut - 1.f) < 1.0e-4f,
+           "cut: the fades keep their place");
+    CHECK (cells[2].pitch == 12 && cells[2].gainDb == -3.f && cells[2].bus1 && cells[2].gate == whole.gate,
+           "cut: the second part keeps the cell's settings");
+    sp.undo();
+    CHECK (cells.size() == 4 && cells[1].length == 4, "cut: undoable");
+    sp.redo();
+
+    {
+        auto copy = p;
+        CHECK (pat::cutCell (copy, 2, 7, 120.0) < 0 && pat::cutCell (copy, 1, 4, 120.0) < 0 && pat::addCell (copy, 5, rng) < 0,
+               "cut only strictly inside a cell; add only in a gap");
+        copy.pattern.cells[0].locked = true;
+        CHECK (pat::cutCell (copy, 0, 2, 120.0) < 0, "cut: a locked cell stays whole");
+        copy.pattern.cells[0].locked = false;
+        copy.loops[0].stretch = false;               // plays at its recorded 120 BPM in a 60 BPM host
+        CHECK (pat::cutCell (copy, 0, 2, 60.0) == 1 && std::abs (copy.pattern.cells[1].skip - 1.f) < 1.0e-3f,
+               "cut: a loop that is not stretched counts at its own speed");
+    }
+
+    // cutting again: a part cut from a part plays on from where that one stops
+    sp.edit ([] (Project& pr) { pat::cutCell (pr, 1, 5, 120.0); });   // 4..5 | 5..7 | 7..8
+    sp.edit ([] (Project& pr) { pat::cutCell (pr, 2, 6, 120.0); });   // 5..6 | 6..7
+    CHECK (cells.size() == 7 && std::abs (cells[2].skip - 0.5f) < 1.0e-5f && std::abs (cells[3].skip - 1.f) < 1.0e-5f
+               && std::abs (cells[4].skip - 1.5f) < 1.0e-5f && wellFormed (p),
+           "cut: cutting a part again keeps the chain");
+
+    sp.edit ([] (Project& pr) { pr.pattern.cells[0].offset = -0.25f; });   // as "In order" left them before 0.8.2
     {
         SharedProject copy;
         copy.fromValueTree (sp.toValueTree());
-        CHECK (std::abs (copy.snapshot().pattern.cells[3].offset - p.cells[3].offset) < 1.0e-6f, "in order: offsets are saved");
+        const auto loaded = copy.snapshot().pattern.cells;
+        bool same = loaded.size() == cells.size();
+        for (size_t i = 0; same && i < loaded.size(); ++i)
+            same = std::abs (loaded[i].skip - cells[i].skip) < 1.0e-6f && std::abs (loaded[i].offset - cells[i].offset) < 1.0e-6f;
+        CHECK (same, "cut parts and old offsets are saved");
     }
-    CHECK (p.beatsPerBar == 4 && p.beatUnit == 4 && p.division == 16, "in order: grid and time signature untouched");
 
-    sp.edit ([] (Project& pr) { pat::layOutInOrder (pr, 1); });
-    CHECK (p.cells.size() == 4 && p.cells[1].start == 4 && refAt (3) == (SliceRef { 1, 3 }), "in order: the chosen loop");
-
-    sp.edit ([] (Project& pr) { pr.pattern.bars = 2; pr.pattern.lengthLocked = true; pat::layOutInOrder (pr, 0); });
-    CHECK (p.bars == 2 && p.cells.size() == 16 && p.cells[8].start == 16 && p.cells[8].pid == p.cells[0].pid,
-           "in order: a locked length is kept and filled by repeating the loop");
-    sp.edit ([] (Project& pr) { pr.pattern.lengthLocked = false; });
-
-    sp.edit ([] (Project& pr)
-    {
-        pat::layOutInOrder (pr, 1);
-        pr.pattern.cells[1].locked = true;            // slice 1 of loop 1 at steps 4..8
-        pat::layOutInOrder (pr, 0);
-    });
-    CHECK (p.cells.size() == 7 && p.cells[2].locked && refAt (2) == (SliceRef { 1, 1 }) && p.cells[3].start == 8
-               && refAt (3) == (SliceRef { 0, 4 }) && wellFormed (sp.project),
-           "in order: locked cells stay, slices under them are left out");
-    sp.edit ([] (Project& pr) { pr.pattern.cells[2].locked = false; });
-
-    sp.edit ([] (Project& pr) { pat::changeDivision (pr, 4); pat::layOutInOrder (pr, 0); });
-    bool ascending = p.cells.size() < 8 && ! p.cells.empty();
-    for (int i = 1; ascending && i < (int) p.cells.size(); ++i)
-        ascending = refAt (i).slice > refAt (i - 1).slice;
-    CHECK (ascending && wellFormed (sp.project), "in order: more slices than steps: the ones with no free step are left out");
-
-    sp.undo();
-    CHECK (p.division == 16, "in order: undoable");
-
-    // crowded slices and one just before the end: every one still gets a cell
-    {
-        SharedProject dense;
-        load (dense, 0);
-        const auto l = dense.snapshot().loops[0];
-        dense.addMarker (0, l.starts[2] + 300);
-        dense.addMarker (0, l.starts[2] + 600);
-        dense.addMarker (0, l.end - 1000);
-        dense.edit ([] (Project& pr) { pat::layOutInOrder (pr, 0); });
-        const auto& dp = dense.project.pattern;
-        bool all = dp.cells.size() == dense.project.loops[0].starts.size();
-        for (int i = 0; all && i < (int) dp.cells.size(); ++i)
-            all = pat::refOf (dense.project, dp.cells[(size_t) i]) == (SliceRef { 0, i });
-        CHECK (all && wellFormed (dense.project), "in order: crowded slices and one at the very end all get a cell");
-        CHECK (dp.cells[4].offset < -1.f && dp.cells.back().start == 15 && dp.cells.back().offset > 0.5f,
-               "in order: pushed later with a negative offset, the last on the last step");
-    }
-}
-
-static void testSplitCell()
-{
-    SharedProject sp;
-    load (sp, 0);                                     // 8 slices, two steps each
-    sp.edit ([] (Project& p) { pat::layOutInOrder (p, 0); });
-    const auto& p = sp.project;
-    const auto cell = p.pattern.cells[3];
-    const int from = p.loops[0].starts[3], to = p.loops[0].starts[4], cut = (from + to) / 2;
-    CHECK (sp.splitCell (3, cut), "split: done");
-    const auto& cells = p.pattern.cells;
-    CHECK (p.loops[0].starts.size() == 9 && p.loops[0].starts[4] == cut, "split: a marker where it was cut");
-    CHECK (cells.size() == 9 && cells[3].start == 6 && cells[3].length == 1 && cells[4].start == 7 && cells[4].length == 1
-               && pat::refOf (p, cells[3]) == (SliceRef { 0, 3 }) && pat::refOf (p, cells[4]) == (SliceRef { 0, 4 })
-               && pat::refOf (p, cells[5]) == (SliceRef { 0, 5 }) && p.keyMap[kRootNote + 5] == (SliceRef { 0, 6 }),
-           "split: the cell in two, later slices and keys renumbered");
-    CHECK (std::abs (cells[4].start + cells[4].offset - (cell.start + cell.offset + 1.0)) < 0.01, "split: the second part sounds where the cut was");
-    CHECK (wellFormed (p), "split: well formed");
-    CHECK (! sp.splitCell (3, cut), "split: a one-step cell is not cut again");
-    sp.undo();
-    CHECK (p.loops[0].starts.size() == 8 && cells.size() == 8, "split: undoable");
+    // where a part starts in its slice belongs to its sound
+    sp.edit ([] (Project& pr) { pat::swapCells (pr, 3, 5); });
+    CHECK (std::abs (cells[5].skip - 1.f) < 1.0e-5f && cells[3].skip == 0.f, "drag: the place in the slice moves with the sound");
+    sp.edit ([] (Project& pr) { pat::copyToNext (pr, 5); });
+    CHECK (std::abs (cells[6].skip - 1.f) < 1.0e-5f && cells[6].pid == cells[5].pid, "copy to next copies it");
+    sp.edit ([&] (Project& pr) { pat::shuffleCell (pr, 5, rng); });
+    CHECK (cells[5].skip == 0.f, "shuffle: the new slice plays from its start");
+    sp.edit ([] (Project& pr) { pat::setCellSlice (pr, 6, { 0, 2 }); });
+    CHECK (cells[6].skip == 0.f, "a slice dropped on a cell plays from its start");
+    sp.edit ([&] (Project& pr) { pr.pattern.cells[4].locked = true; pat::randomizeSlices (pr, rng); });
+    CHECK (cells[2].skip == 0.f && std::abs (cells[4].skip - 1.5f) < 1.0e-5f, "slices: new slices play from the start, locked cells keep theirs");
 
     // a project saved before 0.8 kept 48 keys from C3
     auto tree = sp.toValueTree();
@@ -475,10 +465,9 @@ int main()
     testRandomise();
     testSliceStructure();
     testCellOps();
-    testInOrder();
+    testCutCell();
     testMarkersAndUndo();
     testMoveMarker();
-    testSplitCell();
     testProcessed();
     testState();
     return testResult();

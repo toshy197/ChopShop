@@ -275,6 +275,76 @@ static void testOffsets()
            "offset: the cell before a late one lasts until it starts");
 }
 
+// A cell cut into parts sounds like the whole cell: each part plays on from where the one before it
+// stopped, and the two cross-fade at the cut instead of dipping.
+static void testCutParts()
+{
+    auto pr = makeProject();
+    auto s = std::make_shared<Sample>();             // one slice of a slow sine, two bars long
+    s->sampleRate = kTestSr;
+    s->audio.setSize (2, 2 * kBar);
+    auto sine = [] (double i) { return 0.5f * (float) std::sin (kTwoPi * 110.25 * i / kTestSr); };
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 2 * kBar; ++i)
+            s->audio.setSample (c, i, sine (i));
+    auto& l = pr.loops[0];
+    l.source = s;
+    l.end = 2 * kBar;
+    l.starts = { 0 };
+    l.slicing.declickMs = 3.f;
+    addCell (pr, 0, 16, 0);
+
+    auto cut = [] (Project p, std::initializer_list<int> steps)
+    {
+        for (int step : steps)
+            patterns::cutCell (p, patterns::cellAt (p.pattern, step), step, 120.0);
+        return p;
+    };
+    auto worst = [] (const Out& a, const Out& b)
+    {
+        float w = 0.f;
+        for (int i = 0; i < kBar; ++i) w = juce::jmax (w, std::abs (a.at (i) - b.at (i)));
+        return w;
+    };
+
+    const auto whole = run (pr, {}, kBar);
+    const auto beats = cut (pr, { 4, 8, 12 });
+    CHECK (beats.pattern.cells.size() == 4, "cut parts: four parts");
+    CHECK (worst (whole, run (beats, {}, kBar)) < 1.0e-4f, "cut parts: cuts on the beat are not heard");
+    CHECK (identical (run (beats, {}, kBar, 37).dry, run (beats, {}, kBar, 4096).dry), "cut parts: block size makes no difference");
+
+    // off the beat a hit lands on the next whole sample, up to one sample after the cut
+    const auto odd = cut (pr, { 3, 5, 10 });
+    CHECK (worst (whole, run (odd, {}, kBar)) < 0.01f, "cut parts: cuts off the beat are not heard");
+
+    auto swung = pr;
+    swung.pattern.swing = 1.f;
+    const float swingError = worst (run (swung, {}, kBar), run (cut (swung, { 3, 5, 10 }), {}, kBar));
+    std::printf ("cut parts with full swing: worst difference %.4f\n", swingError);
+    CHECK (swingError < 0.01f, "cut parts: a swung part plays on from where the part before it is");
+
+    auto pitched = pr;
+    pitched.pattern.cells[0].pitch = 12;             // twice as fast: the two bars fill one
+    CHECK (worst (run (pitched, {}, kBar), run (cut (pitched, { 4, 8, 12 }), {}, kBar)) < 1.0e-4f,
+           "cut parts: a pitched cell plays on at its own speed");
+
+    auto gated = beats;                              // a part that stops early leaves the cut as before
+    gated.pattern.cells[0].gate = 0.5f;
+    const auto g = run (gated, {}, kBar);
+    CHECK (g.at ((int) (2 * kStep) + 100) == 0.f && std::abs (g.at (beat (1) + 200) - sine (beat (1) + 200)) < 1.0e-4f,
+           "cut parts: a gated part ends, the next still plays on");
+
+    auto beyond = pr;                                // nothing of the slice left: silent
+    beyond.pattern.cells[0].skip = 9.f;
+    CHECK (silent (run (beyond, {}, kBar).dry), "cut parts: a part past the end of its slice is silent");
+
+    Player p;
+    p.prepare (kTestSr);
+    p.preview ({ 0, 0 }, 0.f, 0.f, false, false, 1.f);   // one beat into the slice
+    const auto o = run (pr, {}, 4096, 512, false, {}, &p);
+    CHECK (std::abs (o.at (300) - sine (beat (1) + 300)) < 1.0e-4f, "preview a cut part from its place in the slice");
+}
+
 static void testMidiOnly()
 {
     const auto pr = quarters();
@@ -507,6 +577,7 @@ int main()
     testBlockSizeIndependence();
     testCellFeatures();
     testOffsets();
+    testCutParts();
     testMidiOnly();
     testMacros();
     testBusesAndMix();

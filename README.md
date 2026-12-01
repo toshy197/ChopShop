@@ -25,7 +25,8 @@ No third-party samples are included. Everything you hear comes from your own fil
 
 **Sequence**
 - 13 rhythm presets and 13 slice patterns.
-- *In order* (in the preset list) lays out every slice of a loop on the current grid. Each cell remembers how far off the grid its slice really sat, so playback joins up exactly like the original loop. If the pattern is longer than the loop, the loop repeats. Slices crowded closer than the grid go on the next free steps and still sound at their own time. A slice is left out only under a locked cell, or when there are more slices than steps.
+- Double-click inside a cell to cut it on the nearest grid line. The second part keeps the slice and plays on from where the first part stops, so a cut alone does not change the sound. Each part can then be shuffled, pitched, gated or moved on its own. The loop's slices are not touched.
+- Each cell shows the audio it really plays: from its place in the slice, for as long as the cell lasts. When the slice is shorter than the cell, the rest of the cell stays empty.
 - Length 1–8 bars, grid 1/4–1/32, time signature 1–16 / 1, 2, 4, 8 or 16, swing, and *Lock len*.
 - The shift arrows have two modes. *Grid* moves the whole sequence one step. *Slice* keeps the rhythm and moves the sounds one cell along.
 - Each cell has a slice, gate, repeats (1–8), fade in and out with curves, gain, pitch, and sends to bus 1 and bus 2.
@@ -89,12 +90,11 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 | Circles | point at a dot | highlights and names the slice |
 | Circles | click a dot / drag a dot | preview the slice / put it on a cell or a key |
 | Circles | point at a circle | replace, solo, mute, delete, open settings |
-| Sequence | double-click | cut a cell or add one; on a handle, reset it |
+| Sequence | double-click | in a cell: cut it on the nearest grid line; in a gap: add a cell; on a handle: reset it |
 | Sequence | right-click | lock or unlock a cell (also an empty gap) |
 | Sequence | drag a cell onto another | swap their contents |
 | Sequence | click a cell | hear it with its own pitch, gain and bus sends |
 | Sequence | Delete (or Backspace) | remove the selected cell and select the next one |
-| Sequence | Alt + click on a cell | cut its slice there; the cell splits so playback stays the same |
 | Sequence | wheel / Shift + wheel / drag the bar under the lane | zoom around the pointer / scroll / move the view |
 | Slice strip (loop panel) | wheel / Shift + wheel / drag the bar below | zoom around the pointer / scroll / move the view |
 | Keyboard | `<` `>`, wheel, or click the bar of all notes | move the four-octave window |
@@ -144,6 +144,13 @@ These choices are not documented anywhere else and may differ from what you expe
 - **Tempo detection** assumes the loop is 1, 2, 4, 8 or 16 bars of 4/4, and picks the tempo closest to 130 BPM within 70–180.
 - **Transient slicing** uses an energy-rise detector. It can miss onsets that do not raise the overall level, such as a legato vocal or a hat over a held bass.
 - **Pitch per step** (cell pitch and Rnd Pitch) is resampling, so a higher pitch also makes the slice shorter. Loop pitch, key matching and tempo use the time-stretcher instead.
+- **Cutting a cell:**
+  - The second part remembers where in the slice it starts, in beats of the loop's own tempo. Host tempo changes, ÷2 and ×2 keep the two parts joined. A loop that is not time-stretched is measured at the host tempo of the moment of the cut.
+  - At the cut, the first part runs on by the de-click time and fades out while the second part fades in, so there is no dip.
+  - Swing that starts the second part late also moves it on in the audio, so no bit of sound repeats.
+  - Fades keep their place. Gate, pitch, gain, repeats and bus sends are copied to both parts.
+  - A part that gets another slice (Shuffle, *Slices*, a slice dropped on it) plays that slice from its start.
+- **In order** (versions 0.3 to 0.8.1) is gone. Projects laid out with it still play as saved.
 - **Grid size:** a bar must be a whole number of grid steps. Odd time signatures make the grid finer instead of drifting against the host.
 - **Idle effects sleep.** An effect chain whose input and output have been silent (below -120 dB) for 4 s stops processing until sound arrives. A delay's flutter then resumes from where it stopped instead of having moved on.
 - **The editor redraws only what changed:** the playhead strip, the sounding slice's dot, and knobs the host moved. Nothing is redrawn while nothing happens.

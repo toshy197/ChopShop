@@ -46,8 +46,9 @@ public:
                   const PlayerOutput&, int numSamples);
 
     // From any thread: audition a slice (slice < 0 plays the whole loop), optionally with a cell's
-    // pitch, gain and bus sends. stopPreview() ends it.
-    void preview (SliceRef ref, float semis = 0.0f, float gainDb = 0.0f, bool bus1 = false, bool bus2 = false) noexcept;
+    // pitch, gain, bus sends and place in the slice (Cell::skip). stopPreview() ends it.
+    void preview (SliceRef ref, float semis = 0.0f, float gainDb = 0.0f, bool bus1 = false, bool bus2 = false,
+                  float skipBeats = 0.0f) noexcept;
     void stopPreview() noexcept;
 
     const HitList& hits (int chain) const noexcept { return hitLists[(size_t) chain]; }
@@ -73,6 +74,7 @@ private:
         int declick = 1, fadeIn = 0, fadeOut = 0, release = -1, releaseTotal = 1;
         float shapeIn = 1.0f, shapeOut = 1.0f, gain = 1.0f;
         bool bus1 = false, bus2 = false;
+        bool joins = false;               // runs on into the cut part that follows and fades out under it
         uint32_t order = 0;
     };
 
@@ -85,7 +87,9 @@ private:
         SliceRef ref;
         int note = 0, drum = 0, length = 0;
         float semis = 0.0f, gain = 1.0f;
+        float skip = 0.0f;                 // beats into the slice, as Cell::skip
         bool bus1 = false, bus2 = false;   // previews only; sequencer hits read their cell
+        bool joins = false;                // sequencer: the next cell plays on from where this one stops
         const Cell* cell = nullptr;
     };
 
@@ -95,7 +99,7 @@ private:
     static constexpr int kDrumVoices = 8;
 
     void push (Event);
-    void scheduleSequencer (const Project&, const Macros&, double from, double ppqPerSample, int n);
+    void scheduleSequencer (const Project&, const Macros&, double bpm, double from, double ppqPerSample, int n);
     void scheduleGuide (const Project&, double from, double ppqPerSample, int n);
     void start (const Project&, const Macros&, const Event&);
     Voice& freeVoice();
@@ -119,7 +123,7 @@ private:
     float duckEnv = 0.0f, duckTarget = 0.0f;
 
     std::atomic<int> previewRequest { 0 };
-    std::atomic<float> previewSemis { 0.0f }, previewGain { 1.0f };
+    std::atomic<float> previewSemis { 0.0f }, previewGain { 1.0f }, previewSkip { 0.0f };
     std::atomic<int> previewSends { 0 };   // bit 0: bus 1, bit 1: bus 2
     std::atomic<float> playhead { -1.0f };
     std::atomic<int> lastLoop { -1 }, lastSlice { -1 }, voicesActive { 0 };

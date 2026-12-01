@@ -16,12 +16,6 @@ juce::String presetName (int preset);
 std::vector<Cell> presetCells (int preset, const Pattern& shape);
 
 void applyPreset (Project&, int preset, juce::Random&);      // new rhythm and new slices
-// Every slice of loop `slot` in order. Each goes on the nearest free grid step, and the cell's
-// offset keeps how far off the grid it really was, so the loop plays back exactly as recorded.
-// Sets the length to fit the loop unless it is locked, then repeats the loop to fill it. Only a
-// slice under a locked cell, or one that finds no free step (more slices than steps), is left out.
-// Locked cells stay.
-void layOutInOrder (Project&, int slot);
 void randomizeAll (Project&, juce::Random&);                 // preset + slices + maybe modifiers
 void randomizeSlices (Project&, juce::Random&);              // keeps rhythm and repetition structure
 
@@ -52,9 +46,19 @@ bool refExists (const Project&, SliceRef);
 SliceRef randomRef (const Project&, juce::Random&);          // invalid if nothing is loaded
 SliceRef refOf (const Project&, const Cell&);
 
+// Beats of a loop's own tempo that `steps` grid steps play at `semis`. A loop that is not
+// time-stretched plays at its recorded speed, so for it the host tempo counts.
+double beatsPlayed (const Pattern&, const Loop&, double steps, double semis, double hostBpm);
+// Samples of a loop's source audio in `beats` of its own tempo.
+double sourceSamplesOf (const Loop&, double beats);
+
 // cell editing; cell indices refer to Pattern::cells, which stays sorted
 int cellAt (const Pattern&, int step);                       // -1 if empty
-int addCell (Project&, int step, juce::Random&);             // empty space -> new cell; inside a cell -> split
+int addCell (Project&, int step, juce::Random&);             // a new cell in empty space; -1 inside a cell
+// Cuts cell `cell` on grid line `step`, which must lie inside it. The second part keeps the slice
+// and plays on from where the first part stops; it gets its own slice id, so it can be shuffled on
+// its own. Fades keep their place. Returns the second part, or -1 for a locked or empty cell.
+int cutCell (Project&, int cell, int step, double hostBpm);
 void deleteCell (Project&, int cell);
 void setCellSlice (Project&, int cell, SliceRef);
 void shuffleCell (Project&, int cell, juce::Random&);

@@ -319,11 +319,12 @@ static void testIdleCost()
     CHECK (playing.second > 0.1f, "idle: playing without sends still plays");
 }
 
-// A continuous vocal-like loop laid out in order must render without holes.
-static void testInOrderIsSeamless()
+// A continuous vocal-like loop in one long cell, cut into parts on and off the beat, renders like
+// the uncut cell: as recorded and time-stretched.
+static void testCutIsSeamless()
 {
     const double bpm = 152.0;
-    const int len = (int) std::round (8 * 4 * 60.0 / bpm * kTestSr);
+    const int len = (int) std::round (2 * 4 * 60.0 / bpm * kTestSr);   // two bars
     auto s = std::make_shared<Sample>();
     s->sampleRate = kTestSr;
     s->audio.setSize (2, len);
@@ -336,33 +337,61 @@ static void testInOrderIsSeamless()
         if (i >= next) { env = 1.f; next = i + (int) ((0.08 + 0.22 * rng.nextFloat()) * kTestSr); f = 150.0 + 300.0 * rng.nextFloat(); }
         env = 0.25f + (env - 0.25f) * 0.9995f;   // syllables that never go quiet
         ph += f / kTestSr;
-        const float v = env * (0.5f * (float) std::sin (kTwoPi * ph) + 0.1f * (rng.nextFloat() * 2.f - 1.f));
+        const float v = env * 0.5f * (float) std::sin (kTwoPi * ph);
         s->audio.setSample (0, i, v);
         s->audio.setSample (1, i, v);
     }
 
     for (const double host : { 152.0, 150.0 })            // as recorded, and time-stretched
-        for (const int division : { 16, 8 })
+    {
+        SharedProject sp;
+        sp.setLoop (0, "vocal", s, bpm, 0);
+        auto settings = sp.snapshot().loops[0].slicing;
+        settings.mode = SliceMode::OneShot;                // the whole loop is one slice
+        sp.reslice (0, settings);
+        sp.edit ([] (Project& p)
         {
-            SharedProject sp;
-            sp.setLoop (0, "vocal", s, bpm, 0);
-            sp.edit ([division] (Project& p) { patterns::changeDivision (p, division); patterns::layOutInOrder (p, 0); });
-            StretchWorker worker (sp);
-            worker.update (host);
-            const auto pr = sp.snapshot();
-            const auto out = renderMix (pr, {}, kTestSr, host, 1, 0.0);
+            patterns::clearSequence (p);
+            p.pattern.bars = 2;
+            p.pattern.division = 16;
+            p.pattern.swing = 0.f;
+            Cell c;
+            c.length = p.pattern.totalSteps();
+            c.pid = 0;
+            p.pattern.pids.push_back ({ 0, 0 });
+            p.pattern.cells.push_back (c);
+        });
+        StretchWorker worker (sp);
+        worker.update (host);
+        const auto whole = renderMix (sp.snapshot(), {}, kTestSr, host, 1, 0.0);
 
-            int longest = 0, run = 0;
-            for (int i = 0; i < out.getNumSamples(); ++i)
-            {
-                run = std::abs (out.getSample (0, i)) < 1.0e-3f ? run + 1 : 0;
-                longest = juce::jmax (longest, run);
-            }
-            const bool all = pr.pattern.cells.size() == pr.loops[0].starts.size();
-            std::printf ("in order, host %.0f bpm, grid 1/%d: %d of %d slices, longest quiet run %.2f ms\n", host, division,
-                         (int) pr.pattern.cells.size(), (int) pr.loops[0].starts.size(), longest * 1000.0 / kTestSr);
-            if (all) CHECK (longest < (int) (0.001 * kTestSr), "in order: a continuous loop plays back without holes");
+        sp.edit ([host] (Project& p)
+        {
+            for (int step : { 3, 8, 13, 16, 21, 27 })
+                patterns::cutCell (p, patterns::cellAt (p.pattern, step), step, host);
+        });
+        worker.update (host);
+        const auto pr = sp.snapshot();
+        const auto parts = renderMix (pr, {}, kTestSr, host, 1, 0.0);
+
+        int longest = 0, run = 0;
+        double error = 0.0, level = 0.0;
+        for (int i = 0; i < parts.getNumSamples(); ++i)
+        {
+            run = std::abs (parts.getSample (0, i)) < 1.0e-3f ? run + 1 : 0;
+            longest = juce::jmax (longest, run);
+            const double d = parts.getSample (0, i) - whole.getSample (0, i);
+            error += d * d;
+            level += (double) whole.getSample (0, i) * whole.getSample (0, i);
         }
+        const double relative = std::sqrt (error / juce::jmax (1.0e-9, level));
+        std::printf ("cut into %d parts, host %.0f bpm: longest quiet run %.2f ms, difference from the uncut cell %.1f dB\n",
+                     (int) pr.pattern.cells.size(), host, longest * 1000.0 / kTestSr, juce::Decibels::gainToDecibels (relative, -200.0));
+        CHECK (pr.pattern.cells.size() == 7 && (pr.loops[0].processed == nullptr) == (host == bpm),
+               "cut: seven parts; the stretched audio plays when the host tempo differs");
+        // what is left is the hit landing on a whole sample: up to one sample after the cut
+        CHECK (longest < (int) (0.001 * kTestSr) && relative < 0.05, "cut: a continuous loop cut into parts plays back unbroken");
+    }
 }
 
 // A cell's pitch is heard in the bounce, on the time-stretched audio too.
@@ -377,7 +406,21 @@ static void testCellPitchIsHeard()
         settings.mode = SliceMode::Fixed;
         settings.fixedCount = 4;
         sp.reslice (0, settings);
-        sp.edit ([] (Project& p) { patterns::layOutInOrder (p, 0); p.pattern.cells[1].pitch = 12; });
+        sp.edit ([] (Project& p)
+        {
+            patterns::clearSequence (p);
+            p.pattern.bars = 1;
+            for (int i = 0; i < 4; ++i)                  // the four slices on the beats, where they were recorded
+            {
+                Cell c;
+                c.start = 4 * i;
+                c.length = 4;
+                c.pid = i;
+                p.pattern.pids.push_back ({ 0, i });
+                p.pattern.cells.push_back (c);
+            }
+            p.pattern.cells[1].pitch = 12;
+        });
         StretchWorker worker (sp);
         worker.update (host);
         const auto pr = sp.snapshot();
@@ -402,7 +445,7 @@ static void testCellPitchIsHeard()
 int main()
 {
     testCellPitchIsHeard();
-    testInOrderIsSeamless();
+    testCutIsSeamless();
     testEveryMode();
     testEngine();
     testIdleCost();

@@ -80,9 +80,11 @@ void forUnlocked (Project& pr, Fn&& fn)
             fn (c);
 }
 
+// The sound of a cell: its slice, where in the slice it starts, and the modifiers.
 void copyModifiers (const Cell& from, Cell& to)
 {
     to.pid = from.pid;
+    to.skip = from.skip;
     to.gate = from.gate;
     to.repeats = from.repeats;
     to.fadeIn = from.fadeIn;
@@ -228,70 +230,6 @@ void applyPreset (Project& pr, int preset, juce::Random& rng)
     sanitize (p);
 }
 
-void layOutInOrder (Project& pr, int slot)
-{
-    if (slot < 0 || slot >= kMaxLoops || ! pr.loops[(size_t) slot].loaded()) return;
-    const auto& loop = pr.loops[(size_t) slot];
-    const int n = (int) loop.starts.size();
-    if (n == 0 || loop.tempo <= 0.0) return;
-    auto& p = pr.pattern;
-
-    // exact positions in grid steps, from the first slice, at the loop's own tempo
-    const double stepsPerSample = loop.tempo / 60.0 / loop.source->sampleRate / p.ppqPerStep();
-    const int first = loop.starts.front();
-    auto posOf = [&] (int sample) { return (sample - first) * stepsPerSample; };
-    const double loopLength = juce::jmax (1.0, posOf (loop.end));
-
-    if (! p.lengthLocked)
-        p.bars = juce::jlimit (1, 8, (juce::roundToInt (loopLength) + p.stepsPerBar() - 1) / p.stepsPerBar());
-    const int total = p.totalSteps();
-
-    std::vector<Cell> kept;
-    for (auto& c : p.cells)
-        if (c.locked && c.start < total)
-            kept.push_back (c);
-    auto lockedAt = [&] (int step)
-    {
-        return std::any_of (kept.begin(), kept.end(), [step] (const Cell& k) { return step >= k.start && step < k.endStep(); });
-    };
-
-    struct Placed { int slice, step; float offset; };
-    std::vector<Placed> placed;
-    int nextFree = 0;
-    for (int tile = 0; tile * loopLength < total; ++tile)
-        for (int i = 0; i < n; ++i)
-        {
-            const double pos = tile * loopLength + posOf (loop.starts[(size_t) i]);
-            if (pos >= total) break;
-            const int nearest = juce::jmin (total - 1, juce::roundToInt (pos));   // the end rounds onto the last step
-            if (lockedAt (nearest)) continue;                                     // under a locked cell: left out
-            const int step = juce::jmax (nextFree, nearest);                      // crowded: the next free step
-            if (step >= total || lockedAt (step) || pos - step < kMinCellOffset) continue;
-            placed.push_back ({ i, step, (float) (pos - step) });
-            nextFree = step + 1;
-        }
-
-    std::vector<int> pidOf ((size_t) n, -1);   // one pid per slice, shared by the repeats
-    auto result = kept;
-    for (size_t k = 0; k < placed.size(); ++k)
-    {
-        const auto& s = placed[k];
-        int end = k + 1 < placed.size() ? placed[k + 1].step : total;
-        for (auto& l : kept)
-            if (l.start > s.step) end = juce::jmin (end, l.start);
-        if (pidOf[(size_t) s.slice] < 0) pidOf[(size_t) s.slice] = newPid (p, { slot, s.slice });
-        Cell c;
-        c.start = s.step;
-        c.length = end - s.step;
-        c.offset = s.offset;
-        c.pid = pidOf[(size_t) s.slice];
-        result.push_back (c);
-    }
-
-    p.cells = std::move (result);
-    p.preset = -1;
-    sanitize (p);
-}
 void randomizeAll (Project& pr, juce::Random& rng)
 {
     auto& p = pr.pattern;
@@ -324,14 +262,21 @@ void randomizeSlices (Project& pr, juce::Random& rng)
     for (size_t i = 0; i < p.pids.size(); ++i)
         if (fixed[i]) used.push_back (p.pids[i]);
 
+    std::vector<char> moved (p.pids.size(), 0);
     for (size_t i = 0; i < p.pids.size(); ++i)
     {
         if (! inUse[i] || fixed[i]) continue;
         const auto ref = freshRef (pr, rng, used);
         if (! ref.valid()) continue;
         p.pids[i] = ref;
+        moved[i] = 1;
         used.push_back (ref);
     }
+
+    // a cell that got another slice plays it from the start
+    for (auto& c : p.cells)
+        if (c.pid >= 0 && c.pid < (int) moved.size() && moved[(size_t) c.pid])
+            c.skip = 0.f;
 }
 
 //==============================================================================
@@ -461,6 +406,18 @@ SliceRef refOf (const Project& pr, const Cell& c)
     return c.pid >= 0 && c.pid < (int) pr.pattern.pids.size() ? pr.pattern.pids[(size_t) c.pid] : SliceRef {};
 }
 
+double beatsPlayed (const Pattern& p, const Loop& l, double steps, double semis, double hostBpm)
+{
+    const double speed = l.stretch || hostBpm <= 1.0 ? 1.0 : l.tempo / hostBpm;
+    return steps * p.ppqPerStep() * std::pow (2.0, semis / 12.0) * speed;
+}
+
+double sourceSamplesOf (const Loop& l, double beats)
+{
+    if (l.source == nullptr || l.tempo <= 0.0) return 0.0;
+    return beats * 60.0 / l.tempo * l.source->sampleRate;
+}
+
 //==============================================================================
 int cellAt (const Pattern& p, int step)
 {
@@ -473,28 +430,52 @@ int cellAt (const Pattern& p, int step)
 int addCell (Project& pr, int step, juce::Random& rng)
 {
     auto& p = pr.pattern;
-    if (step < 0 || step >= p.totalSteps() || (int) p.cells.size() >= kMaxCells) return -1;
+    if (step < 0 || step >= p.totalSteps() || (int) p.cells.size() >= kMaxCells || cellAt (p, step) >= 0) return -1;
 
+    int end = p.totalSteps();
+    for (auto& o : p.cells)
+        if (o.start > step) end = juce::jmin (end, o.start);
     Cell c;
-    const int hit = cellAt (p, step);
-    if (hit >= 0)
-    {
-        auto& old = p.cells[(size_t) hit];
-        if (old.locked || step == old.start) return -1;
-        c.start = step;
-        c.length = old.endStep() - step;
-        old.length = step - old.start;
-    }
-    else
-    {
-        int end = p.totalSteps();
-        for (auto& o : p.cells)
-            if (o.start > step) end = juce::jmin (end, o.start);
-        c.start = step;
-        c.length = juce::jmin (end - step, juce::jmax (1, p.division / 8));
-    }
+    c.start = step;
+    c.length = juce::jmin (end - step, juce::jmax (1, p.division / 8));
     c.pid = newPid (p, randomRef (pr, rng));
     p.cells.push_back (c);
+    p.preset = -1;
+    sanitize (p);
+    return cellAt (p, step);
+}
+
+int cutCell (Project& pr, int i, int step, double hostBpm)
+{
+    auto& p = pr.pattern;
+    if (i < 0 || i >= (int) p.cells.size() || (int) p.cells.size() >= kMaxCells) return -1;
+    const Cell whole = p.cells[(size_t) i];
+    if (whole.locked || whole.pid < 0 || whole.pid >= (int) p.pids.size() || step <= whole.start || step >= whole.endStep())
+        return -1;
+    const auto ref = p.pids[(size_t) whole.pid];
+
+    Cell left = whole, right = whole;
+    left.length = step - whole.start;
+    right.start = step;
+    right.length = whole.endStep() - step;
+    right.offset = 0.f;
+
+    // the fades keep their place: the first part fades in, the second fades out
+    left.fadeIn = juce::jmin (1.f, whole.fadeIn * (float) whole.length / (float) left.length);
+    right.fadeOut = juce::jmin (1.f, whole.fadeOut * (float) whole.length / (float) right.length);
+    left.fadeOut = left.curveOut = 0.f;
+    right.fadeIn = right.curveIn = 0.f;
+
+    // the second part plays on from where the first one stops; repeated hits all restart where the cell does
+    if (whole.repeats == 1 && refExists (pr, ref))
+    {
+        const double played = beatsPlayed (p, pr.loops[(size_t) ref.loop], step - (whole.start + whole.offset), whole.pitch, hostBpm);
+        right.skip = juce::jlimit (0.f, kMaxSkipBeats, whole.skip + (float) played);
+    }
+    right.pid = newPid (p, ref);
+
+    p.cells[(size_t) i] = left;
+    p.cells.push_back (right);
     p.preset = -1;
     sanitize (p);
     return cellAt (p, step);
@@ -532,6 +513,7 @@ void setCellSlice (Project& pr, int i, SliceRef ref)
     else
         c.pid = target;
 
+    c.skip = 0.f;   // a slice put in a cell plays from its start
     p.preset = -1;
     sanitize (p);
 }
@@ -545,6 +527,7 @@ void shuffleCell (Project& pr, int i, juce::Random& rng)
     const auto ref = freshRef (pr, rng, { refOf (pr, c) });
     if (! ref.valid()) return;
     c.pid = newPid (p, ref);
+    c.skip = 0.f;
     p.preset = -1;
     sanitize (p);
 }
@@ -774,6 +757,7 @@ void sanitize (Pattern& p)
         if (b <= a || (int) cells.size() >= kMaxCells) continue;
         c.start = a;
         c.length = b - a;
+        c.skip = std::isfinite (c.skip) ? juce::jlimit (0.f, kMaxSkipBeats, c.skip) : 0.f;
         if (c.pid >= 0 && c.pid < (int) p.pids.size())
         {
             auto it = remap.find (c.pid);

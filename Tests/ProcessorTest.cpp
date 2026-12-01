@@ -232,7 +232,13 @@ static void testEffectsThroughProcessor (const File& dir, const File& temp)
         p->setPlayConfigDetails (0, 2, kSr, 256);
         p->prepareToPlay (kSr, 256);
         p->loadLoop (dir.getChildFile ("Perc/hits_a.wav"));
-        p->shared.edit ([&] (Project& pr) { patterns::layOutInOrder (pr, 0); setup (pr); });
+        p->shared.edit ([&] (Project& pr)
+        {
+            juce::Random rng (5);                     // the same sequence in every render
+            pr.pattern.bars = 1;
+            patterns::applyPreset (pr, 0, rng);
+            setup (pr);
+        });
         p->worker.update (120.0);
         Head head;
         if (keys)

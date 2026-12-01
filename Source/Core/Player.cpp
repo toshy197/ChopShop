@@ -129,10 +129,11 @@ void Player::reset()
     voicesActive = 0;
 }
 
-void Player::preview (SliceRef ref, float semis, float gainDb, bool bus1, bool bus2) noexcept
+void Player::preview (SliceRef ref, float semis, float gainDb, bool bus1, bool bus2, float skipBeats) noexcept
 {
     if (ref.loop < 0) return;
     previewSemis = semis;
+    previewSkip = skipBeats;
     previewGain = juce::Decibels::decibelsToGain (gainDb, -60.f);
     previewSends = (bus1 ? 1 : 0) | (bus2 ? 2 : 0);
     previewRequest = 1 + ref.loop + kMaxLoops * (juce::jmax (-1, ref.slice) + 1);
@@ -148,13 +149,30 @@ void Player::push (Event e)
     events[(size_t) numEvents++] = e;
 }
 
-void Player::scheduleSequencer (const Project& pr, const Macros& m, double from, double pps, int n)
+void Player::scheduleSequencer (const Project& pr, const Macros& m, double bpm, double from, double pps, int n)
 {
     const auto& pat = pr.pattern;
     const int total = pat.totalSteps();
     const double stepPpq = pat.ppqPerStep();
     const double lapPpq = total * stepPpq;
     const double to = from + n * pps;
+
+    // The slice a cell plays in a lap after Chance and Nudge; invalid when the hit is dropped.
+    auto heard = [&] (int64_t lap, const Cell& c, bool& nudged)
+    {
+        nudged = false;
+        if (c.pid < 0 || c.pid >= (int) pat.pids.size() || c.start >= total) return SliceRef {};
+        if (m.chance < 1.f && hashUnit (lap, c.start, 0, saltChance) >= m.chance) return SliceRef {};
+        SliceRef ref = pat.pids[(size_t) c.pid];
+        if (! patterns::refExists (pr, ref)) return SliceRef {};
+        if (m.nudge > 0.f && hashUnit (lap, c.start, 0, saltNudge) < m.nudge)
+        {
+            const auto other = swapped (pr, ref, m.nudge > kNudgeAnywhere, hashUnit (lap, c.start, 0, saltSlice));
+            nudged = other != ref;
+            ref = other;
+        }
+        return ref;
+    };
 
     const auto& cells = pat.cells;
     // offsets can move a hit across lap boundaries: look at the laps that could reach this block
@@ -167,14 +185,21 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double from,
             const auto& c = cells[ci];
             if (c.pid < 0 || c.pid >= (int) pat.pids.size() || c.start >= total) continue;
 
-            // a cell lasts until the next one really starts, so slices placed off the grid join up
-            float nextOffset = 0.f;
+            // the cell right after this one, if they touch
+            const Cell* next = nullptr;
+            auto nextLap = lap;
             if (ci + 1 < cells.size())
             {
-                if (cells[ci + 1].start == c.endStep()) nextOffset = cells[ci + 1].offset;
+                if (cells[ci + 1].start == c.endStep()) next = &cells[ci + 1];
             }
             else if (c.endStep() >= total && cells.front().start == 0)
-                nextOffset = cells.front().offset;
+            {
+                next = &cells.front();
+                nextLap = lap + 1;
+            }
+
+            // a cell lasts until the next one really starts, so slices placed off the grid join up
+            const float nextOffset = next != nullptr ? next->offset : 0.f;
             const double a = swung (c.start, total, pat.swing) + juce::jlimit (kMinCellOffset, kMaxCellOffset, c.offset);
             const double b = swung (juce::jmin (total, c.endStep()), total, pat.swing) + juce::jlimit (kMinCellOffset, kMaxCellOffset, nextOffset);
             if (b <= a) continue;
@@ -183,17 +208,28 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double from,
             const double cellPpq = (double) lap * lapPpq + a * stepPpq;
             if (cellPpq >= to || cellPpq + repeats * hitPpq < from - pps) continue;
 
-            if (m.chance < 1.f && hashUnit (lap, c.start, 0, saltChance) >= m.chance) continue;
-
-            SliceRef ref = pat.pids[(size_t) c.pid];
-            if (! patterns::refExists (pr, ref)) continue;
-            if (m.nudge > 0.f && hashUnit (lap, c.start, 0, saltNudge) < m.nudge)
-                ref = swapped (pr, ref, m.nudge > kNudgeAnywhere, hashUnit (lap, c.start, 0, saltSlice));
+            bool nudged = false;
+            const auto ref = heard (lap, c, nudged);
+            if (! ref.valid()) continue;
 
             float semis = (float) c.pitch;
             if (m.rndPitch > 0.f)
                 semis += (float) patterns::pickPitch (m.scale, juce::roundToInt (m.rndPitch * 24.f), m.bipolar,
                                                       hashUnit (lap, c.start, 0, saltPitch), m.notes);
+
+            // A cut part plays on from its place in the slice. Swing or an offset that starts it late
+            // moves that place on as well, so it stays with the part before it.
+            float skip = 0.f;
+            if (c.skip > 0.f && ! nudged)
+                skip = c.skip + (float) patterns::beatsPlayed (pat, pr.loops[(size_t) ref.loop], a - c.start, semis, bpm);
+
+            // and the hit before such a part runs on under it, so the two cross-fade without a dip
+            bool joins = false;
+            if (repeats == 1 && next != nullptr && next->skip > 0.f && next->repeats == 1)
+            {
+                bool nextNudged = false;
+                joins = heard (nextLap, *next, nextNudged) == ref && ! nextNudged;
+            }
 
             for (int r = 0; r < repeats; ++r)
             {
@@ -205,6 +241,8 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double from,
                 e.ref = ref;
                 e.cell = &c;
                 e.semis = semis;
+                e.skip = skip;
+                e.joins = joins;
                 e.length = juce::jmax (1, juce::roundToInt (hitPpq / pps));
                 push (e);
             }
@@ -266,17 +304,28 @@ void Player::start (const Project& pr, const Macros& m, const Event& e)
     end = juce::jmin (end, src.sample->length());
     if (begin < 0 || end - begin < 2) return;
 
+    // A cell that starts inside its slice (Cell::skip): the same share of the slice in the audio
+    // played, which is the stretched copy when there is one.
+    double pos = begin;
+    if (e.skip > 0.f && e.ref.slice >= 0)
+    {
+        const int s = e.ref.slice, count = (int) loop.starts.size();
+        const double length = (s + 1 < count ? loop.starts[(size_t) s + 1] : loop.end) - loop.starts[(size_t) s];
+        pos += patterns::sourceSamplesOf (loop, e.skip) / juce::jmax (1.0, length) * (end - begin);
+        if ((double) end - pos < 2.0) return;   // nothing of the slice left to play
+    }
+
     Voice v;
     v.active = true;
     v.loop = e.ref.loop;
     v.audioId = src.id;
     v.sample = src.sample;
-    v.pos = begin;
+    v.pos = pos;
     v.end = end;
     v.rate = src.sample->sampleRate / sr * std::pow (2.0, (double) e.semis / 12.0);
     v.gain = e.gain;
     v.order = ++orderCounter;
-    v.length = juce::jmax (1, (int) std::ceil ((end - begin) / v.rate));
+    v.length = juce::jmax (1, (int) std::ceil ((end - pos) / v.rate));
     v.declick = juce::jmax (1, juce::roundToInt (loop.slicing.declickMs * 0.001 * sr));
 
     if (e.kind == EventKind::sequencer)
@@ -285,11 +334,15 @@ void Player::start (const Project& pr, const Macros& m, const Event& e)
         v.lane = Lane::sequencer;
         const float gate = 1.f - juce::jlimit (0.f, 1.f, m.gate) * (1.f - juce::jlimit (0.f, 1.f, c.gate));
         const int gated = juce::jmax (1, juce::roundToInt ((float) e.length * gate));
-        v.length = juce::jmin (v.length, gated);
 
         // Tight: left of centre ends the hit early and fades it out, right of centre fades it in
         const float tight = juce::jlimit (-1.f, 1.f, m.tight);
         const float early = juce::jmax (0.f, -tight), late = juce::jmax (0.f, tight);
+
+        // A hit that the next cut part plays on from runs on by the de-click time and fades out while
+        // that part fades in, so the two add up to the unbroken sound.
+        v.joins = e.joins && gated >= e.length && early <= 0.f;
+        v.length = juce::jmin (v.length, gated + (v.joins ? v.declick : 0));
         v.length = juce::jmax (1, juce::roundToInt ((float) v.length * (1.f - 0.6f * early)));
         v.fadeIn = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeIn + 0.5f * late));
         v.fadeOut = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeOut + 0.5f * early));
@@ -301,7 +354,7 @@ void Player::start (const Project& pr, const Macros& m, const Event& e)
         if (gate <= 0.f) return;
 
         for (auto& o : voices)
-            if (o.active && o.lane == Lane::sequencer)
+            if (o.active && o.lane == Lane::sequencer && ! o.joins)
                 release (o, juce::roundToInt (0.002 * sr));
     }
     else if (e.kind == EventKind::noteOn)
@@ -431,6 +484,7 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
             e.ref = { (request - 1) % kMaxLoops, (request - 1) / kMaxLoops - 1 };
             e.semis = previewSemis.load();
             e.gain = previewGain.load();
+            e.skip = previewSkip.load();
             const int sends = previewSends.load();
             e.bus1 = (sends & 1) != 0;
             e.bus2 = (sends & 2) != 0;
@@ -476,7 +530,7 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
         expectedPpq = from + n * pps;
 
         if (m.sequence)
-            scheduleSequencer (pr, m, from, pps, n);
+            scheduleSequencer (pr, m, t.bpm, from, pps, n);
         scheduleGuide (pr, from, pps, n);
 
         const double lap = pr.pattern.totalSteps() * pr.pattern.ppqPerStep();
