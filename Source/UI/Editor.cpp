@@ -5,9 +5,19 @@ namespace ui
 {
 Root::Root (ChopShopProcessor& p) : ctx (p)
 {
-    for (auto* comp : std::initializer_list<juce::Component*> { &backdrop, &orbs, &top, &sequence, &keyboard, &effects, &strip,
+    for (auto* comp : std::initializer_list<juce::Component*> { &backdrop, &info, &orbs, &top, &sequence, &keyboard, &effects, &strip,
                                                                 &macros, &loopPanel, &undo, &redo, &clear })
         addAndMakeVisible (comp);
+    undo.label = redo.label = {};
+    undo.glyph = &icons::undo;
+    redo.glyph = &icons::redo;
+    undo.look = redo.look = Btn::Look::flat;
+    undo.setTooltip ("Undo");
+    redo.setTooltip ("Redo");
+    clear.text (11.f);
+    info.focused = [this] { return orbs.hoverSlot; };
+    info.openLibrary = [this] { openLibrary (-1); };
+    orbs.hoverChanged = [this] { info.repaint(); };
 
     const char* names[] { "Sequence", "Keyboard", "Effects" };
     for (int i = 0; i < 3; ++i)
@@ -90,13 +100,13 @@ void Root::openPresets()
     auto panel = std::make_unique<PresetPanel> (ctx);
     const juce::Component::SafePointer<Root> self (this);
     panel->done = [self] { if (self != nullptr) self->dismissOverlay(); };
-    showOverlay (std::move (panel), { 8, kPanelTop - 340, 620, 344 }, false);
+    showOverlay (std::move (panel), { 16, panelTop() + 8 - 344, 620, 344 }, false);
 }
 
 void Root::openRndClear()
 {
     showOverlay (std::make_unique<RndClearPanel> (ctx, sequence.fadeIn, sequence.fadeOut),
-                 { kWidth - 296, kPanelTop - 246, 288, 250 }, false);
+                 { kWidth - 304, panelTop() + 8 - 250, 288, 250 }, false);
 }
 
 void Root::openScales()
@@ -104,7 +114,7 @@ void Root::openScales()
     auto panel = std::make_unique<ScalePanel> (ctx);
     const juce::Component::SafePointer<Root> self (this);
     panel->done = [self] { if (self != nullptr) self->dismissOverlay(); };
-    showOverlay (std::move (panel), { kWidth - 348, kPanelTop - 336, 336, 244 }, false);
+    showOverlay (std::move (panel), { kWidth - 352, macros.getY() - 248, 336, 244 }, false);
 }
 
 void Root::selectLoop (int slot)
@@ -131,17 +141,19 @@ void Root::refresh()
     keyboard.setVisible (! editing && tab == Tab::keyboard);
     effects.setVisible (! editing && tab == Tab::effects);
     macros.setVisible (! editing && tab == Tab::sequence);
+    info.setVisible (! editing);
 
-    // on the sequence tab the macro knobs sit bottom right, so the circles keep clear of them
-    auto orbArea = juce::Rectangle<int> (180, 96, 920, kPanelTop - 100);
-    if (editing) orbArea = { 0, 100, 830, kPanelTop - 104 };
-    else if (tab == Tab::sequence)
-        orbArea = ctx.view.loadedCount() >= 3 ? juce::Rectangle<int> (20, 96, 904, kPanelTop - 100)
-                                              : juce::Rectangle<int> (340, 96, 600, kPanelTop - 100);
+    // between the loop column on the left and the macro knobs on the right; left of the loop panel
+    const int top_ = panelTop();
+    const auto orbArea = editing ? juce::Rectangle<int> (0, kStageTop, 830, top_ - kStageTop)
+                                 : juce::Rectangle<int> (290, kStageTop, 700, top_ - kStageTop);
     if (orbs.getBounds() != orbArea) orbs.setBounds (orbArea);
+    if (info.getBounds() != juce::Rectangle<int> (0, 120, 250, top_ - 120)) info.setBounds (0, 120, 250, top_ - 120);
+    backdrop.panelTop = top_;
 
     top.refresh();
     orbs.refresh();
+    info.refresh();
     if (editing) { loopPanel.refresh(); strip.refresh(); }
     if (sequence.isVisible()) sequence.refresh();
     if (keyboard.isVisible()) keyboard.repaint();
@@ -166,7 +178,7 @@ void Root::tick()
     // only what the audio thread or the host changed since the last frame
     top.tick();
     orbs.tick();
-    if (sequence.isVisible()) sequence.grid.tick();
+    if (sequence.isVisible()) sequence.tick();
     if (keyboard.isVisible()) keyboard.tick();
     if (macros.isVisible()) macros.tick();
 }
@@ -174,35 +186,68 @@ void Root::tick()
 void Backdrop::paint (juce::Graphics& g)
 {
     g.fillAll (col::space);
-    g.setGradientFill ({ juce::Colour (0xff1a0b3a), { kWidth * 0.5f, 270.f }, col::space, { 80.f, 270.f }, true });
-    g.fillRect (0, 0, kWidth, kPanelTop);
-    g.setColour (col::accent.withAlpha (0.35f));
+    g.setColour (col::dim);
     for (size_t i = 0; i < stars.size(); ++i)
-        g.fillRect (stars[i].x, stars[i].y, i % 11 == 0 ? 2.f : 1.f, i % 11 == 0 ? 2.f : 1.f);
+        g.fillRect (stars[i].x, stars[i].y, i % 7 == 0 ? 2.f : 1.f, i % 7 == 0 ? 2.f : 1.f);
 
-    g.setColour (col::panel);
+    g.setColour (col::lower);
+    g.fillRect (0, panelTop, kWidth, kBarTop - panelTop);
+    g.setColour (col::line);
+    g.fillRect (0, panelTop, kWidth, 1);
+
+    g.setColour (col::footer);
     g.fillRect (0, kBarTop, kWidth, kHeight - kBarTop);
-    drawText (g, "C H O P S H O P", { 0, kBarTop, kWidth, kHeight - kBarTop }, col::text, 18.f, juce::Justification::centred, true);
+    g.setColour (col::line);
+    g.fillRect (0, kBarTop, kWidth, 1);
+    drawIcon (g, icons::logo, { 16.f, 730.f, 26.f, 14.f }, col::accent);
+    drawLabel (g, "CHOPSHOP", { 516, kBarTop + 6, 260, 32 }, col::text, 22.f, juce::Justification::centredLeft, Weight::bold, 0.2f);
+}
+
+void LoopInfo::paint (juce::Graphics& g)
+{
+    const int s = slot();
+    const int n = ctx.view.loadedCount();
+    if (s >= 0)
+    {
+        const auto& l = ctx.view.loops[(size_t) s];
+        static const char* modes[] { "Transient", "RMS", "Fixed", "Grid", "One Shot" };
+        const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
+        drawLabel (g, "LOOP 0" + juce::String (s + 1), { 24, 12, 200, 14 }, col::accent, 10.f, juce::Justification::centredLeft, Weight::semibold, 0.12f);
+        drawLabel (g, l.name, { 24, 30, getWidth() - 30, 28 }, col::text, 19.f, juce::Justification::centredLeft, Weight::semibold);
+        drawLabel (g, juce::String (juce::roundToInt (l.tempo)) + " BPM  /  " + cs::keyName (l.key, l.keyMajor), { 24, 62, 220, 16 },
+                   col::dim, 11.f);
+        g.setColour (sliceColour (s, 0.f));
+        g.fillEllipse (24.f, 91.f, 6.f, 6.f);
+        drawLabel (g, juce::String ((int) l.starts.size()) + " slices" + dot + modes[juce::jlimit (0, 4, (int) l.slicing.mode)],
+                   { 38, 86, 200, 16 }, col::dim, 10.f);
+        drawLabel (g, "Drag a slice to the sequence or keyboard", { 24, getHeight() - 55, 230, 14 }, col::dim, 10.f);
+    }
+    drawLabel (g, "0" + juce::String (n) + " / 0" + juce::String (cs::kMaxLoops) + " LOOPS", { 24, getHeight() - 33, 200, 12 },
+               col::faint, 9.f, juce::Justification::centredLeft, Weight::medium, 0.12f);
 }
 
 void Root::resized()
 {
+    const int panel = panelTop();
     backdrop.setBounds (getLocalBounds());
+    backdrop.panelTop = panel;
     top.setBounds (0, 0, kWidth, 116);
     top.setInterceptsMouseClicks (false, true);   // the circles behind its empty parts stay clickable
-    loopPanel.setBounds (838, 122, 434, kPanelTop - 126);
-    const juce::Rectangle<int> lower (0, kPanelTop, kWidth, kBarTop - kPanelTop);
+    loopPanel.setBounds (838, 122, 434, panel - 126);
+    const juce::Rectangle<int> lower (0, panel, kWidth, kBarTop - panel);
     strip.setBounds (lower);
     sequence.setBounds (lower);
     keyboard.setBounds (lower);
     effects.setBounds (lower);
-    macros.setBounds (kWidth - 350, kPanelTop - 92, 340, 90);
+    macros.setBounds (982, 396, 290, 124);
 
-    for (int i = 0; i < 3; ++i)
-        tabs[(size_t) i].setBounds (12 + i * 102, kBarTop + 6, 98, 26);
-    clear.setBounds (kWidth - 108, kBarTop + 6, 80, 26);   // clear of the resize corner
-    redo.setBounds (kWidth - 172, kBarTop + 6, 58, 26);
-    undo.setBounds (kWidth - 234, kBarTop + 6, 58, 26);
+    // footer, as the design
+    tabs[0].setBounds (59, kBarTop, 106, kHeight - kBarTop);
+    tabs[1].setBounds (165, kBarTop, 104, kHeight - kBarTop);
+    tabs[2].setBounds (269, kBarTop, 88, kHeight - kBarTop);
+    undo.setBounds (1086, kBarTop + 9, 32, 28);
+    redo.setBounds (1123, kBarTop + 9, 32, 28);
+    clear.setBounds (1174, kBarTop + 9, 90, 28);
     if (sequence.isVisible()) sequence.refresh();
     if (effects.isVisible()) effects.refresh();
 }

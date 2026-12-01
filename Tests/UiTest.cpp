@@ -114,6 +114,11 @@ int main (int argc, char** argv)
         proc.loadLoop (libDir.getChildFile ("Perc/Clicks 120.wav"));
         root.ctx.sync();
         CHECK (view.loadedCount() == 1 && ! cells.empty() && ! root.orbs.choose.isVisible(), "loop shown with a sequence");
+        CHECK (root.info.add.isVisible() && root.info.slot() == 0, "the loop column shows the loop and offers another");
+        click (root.info.add);
+        CHECK (dynamic_cast<ui::LibraryPanel*> (root.overlay != nullptr ? root.overlay->content.get() : nullptr) != nullptr,
+               "+ Add loop opens the library");
+        root.closeOverlay();
         while (view.pattern.bars > 1) click (root.sequence.half);   // the first random pattern may be two bars
 
         // sequence editing
@@ -173,16 +178,27 @@ int main (int argc, char** argv)
         CHECK (cells.size() == 5, "redo");
         click (root.undo);
 
+        // the handles belong to the selected cell
         auto handle = grid.fadeInHandle (0);
+        {
+            click (grid, mid (1));
+            int under = -1;
+            CHECK (grid.hit (handle, under) != ui::CellGrid::Zone::fadeIn && grid.hit (grid.gateHandle (0), under) != ui::CellGrid::Zone::gate,
+                   "an unselected cell has no handles");
+        }
+        click (grid, mid (0));
         drag (grid, handle, { grid.cellBounds (0).getCentreX(), handle.y });
         CHECK (std::abs (cells[0].fadeIn - 0.5f) < 0.05f && cells[1].fadeIn == 0.f, "drag fade-in handle");
+        click (grid, mid (1));
         handle = grid.fadeOutHandle (1);
         drag (grid, handle, { grid.cellBounds (1).getX() + grid.cellBounds (1).getWidth() * 0.4f, handle.y },
               ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::commandModifier));
         CHECK (cells[0].fadeOut > 0.4f && cells[3].fadeOut > 0.5f, "ctrl-drag applies to every cell");
+        click (grid, mid (0));
         doubleClick (grid, grid.fadeInHandle (0));
         CHECK (cells[0].fadeIn == 0.f, "double-click resets a handle");
 
+        click (grid, mid (2));
         handle = grid.gateHandle (2);
         drag (grid, handle, { grid.cellBounds (2).getX() + grid.cellBounds (2).getWidth() * 0.5f, handle.y });
         CHECK (std::abs (cells[2].gate - 0.5f) < 0.05f, "drag gate handle");
@@ -233,6 +249,10 @@ int main (int argc, char** argv)
             CHECK (view.pattern.division == 16 && view.pattern.cells[3].pitch == 0 && view.pattern.cells[3].repeats == 1,
                    "wheel: and back down");
         }
+        click (bar.lock);
+        CHECK (view.pattern.cells[3].locked && bar.lock.isOn(), "cell bar: lock icon");
+        click (bar.lock);
+        CHECK (! view.pattern.cells[3].locked, "and unlock");
         const auto count = cells.size();
         click (bar.remove);
         CHECK (view.pattern.cells.size() == count - 1 && root.ctx.selectedCell == -1, "cell bar: delete");
@@ -266,6 +286,13 @@ int main (int argc, char** argv)
             click (rnd->rnd[4]);
         }
         root.closeOverlay();
+
+        click (root.sequence.gridSettings);
+        CHECK (! root.sequence.swing.isVisible() && ! root.sequence.lock.isVisible() && root.sequence.rndClear.isVisible()
+                   && ! root.sequence.gridSettings.isOn(), "the sliders button hides the grid settings");
+        snapshot (*editor, "05b_grid_settings_hidden");
+        click (root.sequence.gridSettings);
+        CHECK (root.sequence.swing.isVisible() && root.sequence.unit.isVisible() && root.sequence.gridSettings.isOn(), "and shows them again");
 
         click (root.sequence.twice);
         CHECK (view.pattern.bars == 2, "x2 doubles the length");

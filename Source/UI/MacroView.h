@@ -146,12 +146,13 @@ struct Macros : juce::Component
             "Chance: how likely each step is to play.\nTurn it down to drop hits at random.",
             "Tight: left of centre ends slices early with a fade out,\nright of centre fades them in. Centre is off.",
             "Rnd Pitch: moves each step's pitch by a random amount.\nPick the scale with the ... button." };
+        const icons::Icon* glyph[] { &icons::gate, &icons::nudge, &icons::chance, &icons::tight, &icons::rndPitch };
         for (size_t i = 0; i < 5; ++i)
         {
-            knobs[i].style = Drag::Style::knob;
+            knobs[i].style = Drag::Style::macro;
             ctx.attach (knobs[i], id[i]);
             knobs[i].name = name[i];
-            knobs[i].hoverValue = true;
+            knobs[i].glyph = glyph[i];
             knobs[i].setTooltip (help[i]);
             addAndMakeVisible (knobs[i]);
         }
@@ -161,14 +162,22 @@ struct Macros : juce::Component
             const bool both = ctx.proc.macros().bipolar;
             return juce::String::fromUTF8 (both ? "\xc2\xb1" : "+") + juce::String (juce::roundToInt (v * 24.f)) + " st";
         };
+        options.label = {};
+        options.glyph = &icons::dots;
+        options.setTooltip ("Rnd Pitch: scale and direction");
         options.onClick = [this] { if (openOptions) openOptions(); };
         addAndMakeVisible (options);
     }
+    void paint (juce::Graphics& g) override
+    {
+        drawLabel (g, "PERFORMANCE", { 10, 7, 160, 14 }, col::dim, 9.f, juce::Justification::centredLeft, Weight::medium, 0.12f);
+    }
+    // Laid out as the design: 290 x 124, knobs 56 apart.
     void resized() override
     {
-        options.setBounds (getWidth() - 34, 0, 30, 18);
-        auto r = getLocalBounds().withTrimmedTop (20);
-        for (auto& k : knobs) k.setBounds (r.removeFromLeft (getWidth() / 5));
+        options.setBounds (254, 0, 29, 24);
+        for (int i = 0; i < 5; ++i)
+            knobs[(size_t) i].setBounds (i * 56, 35, 56, 86);
     }
 };
 }

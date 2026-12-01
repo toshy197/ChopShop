@@ -78,6 +78,13 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 **MIDI only**
 - The *MIDI only* button under *Slices* keeps the sequence silent while the DAW (or *Play*) runs, so slices played from a MIDI clip do not double up with it. It is a plugin parameter, saved with the DAW project. *Drag Audio to DAW* still renders the sequence.
 
+**Interface (1.0)**
+- Laid out from the design file: a loop column on the left (name, tempo, key, slice count, *+ Add loop*, loop count), the circles in a corner frame, the five Performance knobs, and the sequence below.
+- The sliders button right of the length lock shows or hides the grid settings (Swing through the lock), to keep the bar tidy.
+- The selected cell has its fade and gate handles and a bar with bus sends, pitch, repeats, gate, gain, lock, shuffle, copy and delete.
+- Icons are traced from the design. The font is Inter, built into the plugin.
+- The Keyboard and Effects tabs, the loop settings and the library keep their earlier layout in the new colours and font until they are designed.
+
 **Getting audio out**
 - *Drag Audio to DAW* renders the sequence with effects to a 24-bit WAV, plus a 2 s tail. Right-click it to choose 1, 2, 4 or 8 passes.
 - The plugin state saves the loops inside the DAW project as 24-bit FLAC, along with everything else.
@@ -91,6 +98,7 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 | Circles | click a dot / drag a dot | preview the slice / put it on a cell or a key |
 | Circles | point at a circle | replace, solo, mute, delete, open settings |
 | Sequence | double-click | in a cell: cut it on the nearest grid line; in a gap: add a cell; on a handle: reset it |
+| Sequence | click a cell, then drag its handles | fades and curves (top), gate (bottom triangle); only the selected cell has handles |
 | Sequence | right-click | lock or unlock a cell (also an empty gap) |
 | Sequence | drag a cell onto another | swap their contents |
 | Sequence | click a cell | hear it with its own pitch, gain and bus sends |
@@ -158,12 +166,12 @@ These choices are not documented anywhere else and may differ from what you expe
 ## Not implemented
 
 - The "Drum" toggle in slice settings: its meaning is unknown.
-- A refresh button next to the drag button.
+- The refresh button next to the drag button: it is in the design as a placeholder and does nothing yet.
 - Library tags.
 - A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
 - AU, CLAP, an installer, macOS and Linux.
 
-## Verification status (2026-12-01, v0.8.2)
+## Verification status (2026-12-01, v1.0.0)
 
 | Check | Result |
 |---|---|
@@ -174,6 +182,7 @@ These choices are not documented anywhere else and may differ from what you expe
 
 Not checked yet:
 - How it sounds by ear, including cutting cells by double-click in a DAW.
+- The 1.0 interface in a DAW window, at other scales and on other screens.
 - Slicing and key detection on a wide range of real loops.
 - Dragging a file out to every DAW.
 - File and folder choosers and dropping files from Explorer.
@@ -187,11 +196,13 @@ Source/UI/     editor, one header per area
 Source/PluginProcessor.*   host glue, parameters, transport, bounce
 Tests/         headless tests
 third_party/   Signalsmith Stretch and Signalsmith Linear (MIT, licences included)
+Resources/fonts/  Inter, the interface font (SIL Open Font License, OFL.txt)
 HANDOFF.md     original specification; this README describes the current state
 ```
 
 ## Licences
 
 - Signalsmith Stretch and Signalsmith Linear are MIT-licensed; see `third_party/*/LICENSE.txt`.
+- Inter (https://github.com/rsms/inter) is under the SIL Open Font License 1.1; see `Resources/fonts/OFL.txt`. It is built into the plugin.
 - JUCE is dual-licensed, under the AGPLv3 or a commercial JUCE licence. Check the JUCE terms before you distribute binaries.
 - VST is a trademark of Steinberg Media Technologies GmbH.

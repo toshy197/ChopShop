@@ -7,23 +7,31 @@
 namespace ui
 {
 // Drag this onto a DAW track: renders the sequence to a WAV first.
-struct DragAudioButton : juce::Component
+struct DragAudioButton : juce::Component, juce::SettableTooltipClient
 {
     Context& ctx;
     int laps = 1;
     bool dragging = false;
 
-    explicit DragAudioButton (Context& c) : ctx (c) {}
+    explicit DragAudioButton (Context& c) : ctx (c)
+    {
+        setTooltip ("Drag onto a track in your DAW: the sequence with its effects as a WAV file. Right-click or the arrow: how many passes.");
+    }
 
     void paint (juce::Graphics& g) override
     {
-        box (g, getLocalBounds(), col::raised);
-        drawText (g, "Drag Audio to DAW  (" + juce::String (laps) + "x)", getLocalBounds(), ctx.view.loadedCount() > 0 ? col::text : col::dim);
+        const bool usable = ctx.view.loadedCount() > 0;
+        rbox (g, getLocalBounds().toFloat(), isMouseOver() && usable ? col::panel.brighter (0.12f) : col::panel);
+        auto r = getLocalBounds().reduced (12, 0);
+        drawIconAt (g, icons::drag, r.removeFromRight (12).toFloat().getCentre(), usable ? col::accent : col::faint);
+        drawLabel (g, laps > 1 ? "Drag Audio to DAW  x" + juce::String (laps) : juce::String ("Drag Audio to DAW"), r,
+                   usable ? col::text : col::faint, 11.f, juce::Justification::centredLeft, Weight::medium);
     }
-    void mouseDown (const juce::MouseEvent& e) override
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override  { repaint(); }
+
+    void showPasses()
     {
-        dragging = false;
-        if (! e.mods.isPopupMenu()) return;
         juce::PopupMenu m;
         for (int n : { 1, 2, 4, 8 })
             m.addItem (n, juce::String (n) + (n == 1 ? " pass" : " passes"), true, n == laps);
@@ -32,6 +40,12 @@ struct DragAudioButton : juce::Component
         {
             if (self != nullptr && r > 0) { self->laps = r; self->repaint(); }
         });
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        dragging = false;
+        if (! e.mods.isPopupMenu()) return;
+        showPasses();
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
@@ -88,12 +102,31 @@ struct GuidePanel : juce::Component
 };
 
 //==============================================================================
+// An on / off switch with its label, as "MIDI only" in the design.
+struct Switch : Btn
+{
+    using Btn::Btn;
+    void paint (juce::Graphics& g) override
+    {
+        const bool on = isOn && isOn();
+        const juce::Rectangle<float> track (3.f, (float) getHeight() * 0.5f - 6.f, 24.f, 12.f);
+        g.setColour (on ? col::on : col::raised);
+        g.fillRoundedRectangle (track, 6.f);
+        if (on) { g.setColour (col::accent.withAlpha (0.6f)); g.drawRoundedRectangle (track.reduced (0.5f), 6.f, 1.f); }
+        g.setColour (on ? col::accent : (isMouseOver() ? col::soft : col::dim));
+        g.fillEllipse (juce::Rectangle<float> (8.f, 8.f).withCentre ({ on ? track.getRight() - 6.f : track.getX() + 6.f, track.getCentreY() }));
+        drawLabel (g, label, getLocalBounds().withTrimmedLeft (34), on ? col::text : col::dim, 10.f);
+    }
+};
+
+//==============================================================================
 struct TopBar : juce::Component
 {
     Context& ctx;
     DragAudioButton drag;
-    Btn library { "Sound Lib", {} }, play, randomize { "Randomize", {} }, samples { "Samples", {} },
-        slices { "Slices", {} }, guide, midiOnly { "MIDI only", {} };
+    Btn passes, refresh_, library { "Sound Lib", {} }, play, randomize { "Randomize", {} }, samples { "Samples", {} },
+        slices { "Slices", {} }, guide;
+    Switch midiOnly { "MIDI only", {} };
     Drag pitch, out;
     std::function<void()> openLibrary, openGuide;
     int shownBpm = -1;
@@ -103,9 +136,43 @@ struct TopBar : juce::Component
 
     explicit TopBar (Context& c) : ctx (c), drag (c)
     {
+        passes.glyph = &icons::chevronDown;
+        passes.onClick = [this] { drag.showPasses(); };
+        passes.setTooltip ("How many passes Drag Audio renders");
+        refresh_.glyph = &icons::refresh;   // a placeholder: no function yet
+        refresh_.setTooltip ("Not in use yet");
+
+        library.glyph = &icons::music;
+        library.look = randomize.look = Btn::Look::flat;
+        library.text (13.f).padLeft = 17;
+        library.gap = 10;
+        randomize.glyph = &icons::sparkle;
+        randomize.glyphAfter = true;
+        randomize.text (13.f).padLeft = 32;
+        randomize.padRight = 18;
+        samples.glyph = slices.glyph = &icons::shuffle;
+        samples.text (11.f);
+        slices.text (11.f);
+        guide.glyph = &icons::chevronDown;
+        guide.glyphAfter = true;
+        guide.text (11.f).padLeft = 12;
+        guide.padRight = 12;
+        midiOnly.text (10.f, col::dim);
+
         library.onClick = [this] { if (openLibrary) openLibrary(); };
+        play.look = Btn::Look::bare;
         play.onClick = [this] { ctx.setParam (ids::play, ctx.param (ids::play) > 0.5f ? 0.f : 1.f); };
         play.isOn = [this] { return ctx.param (ids::play) > 0.5f || ctx.proc.isRunning(); };
+        play.icon = [this] (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour)
+        {
+            const auto c = r.getCentre();
+            if (play.isOn()) { drawIconAt (g, icons::pause, c, col::text); return; }
+            juce::Path tri;
+            tri.addTriangle (c.x - 8.f, c.y - 11.f, c.x - 8.f, c.y + 11.f, c.x + 11.f, c.y);
+            g.setColour (col::text);
+            g.fillPath (tri);
+        };
+        play.setTooltip ("Play the sequence when the DAW is stopped");
         randomize.onClick = [this] { ctx.proc.randomizeAll(); ctx.sync(); };
         samples.onClick = [this] { ctx.proc.randomizeSamples(); ctx.sync(); };
         slices.onClick = [this] { ctx.proc.randomizeSlices(); ctx.sync(); };
@@ -114,10 +181,13 @@ struct TopBar : juce::Component
         midiOnly.isOn = [this] { return ctx.param (ids::midiOnly) > 0.5f; };
         midiOnly.onClick = [this] { ctx.setParam (ids::midiOnly, ctx.param (ids::midiOnly) > 0.5f ? 0.f : 1.f); };
         midiOnly.setTooltip ("Only MIDI notes play: the sequence stays silent when the DAW or Play runs. Drag Audio still renders the sequence.");
-        midiOnly.textSize = 11.5f;
         slices.setTooltip ("New slices, same rhythm");
+        randomize.setTooltip ("A new pattern with new slices");
 
-        pitch.style = out.style = Drag::Style::knob;
+        pitch.style = out.style = Drag::Style::dial;
+        pitch.glyph = &icons::pitch;
+        out.glyph = &icons::out;
+        pitch.name = "Pitch";
         pitch.def = 0.5f;
         pitch.pixels = 200.f;
         pitch.steps = 24;
@@ -129,12 +199,23 @@ struct TopBar : juce::Component
             if (st != ctx.view.globalPitch) ctx.gestureEdit ([st] (cs::Project& p) { p.globalPitch = st; });
         };
         pitch.show = [] (float v) { const int st = juce::roundToInt (v * 24.f) - 12; return (st > 0 ? "+" : "") + juce::String (st) + " st"; };
+        pitch.sub = [this]
+        {
+            const int key = cs::masterKey (ctx.view);
+            const auto st = pitch.show (pitch.get());
+            if (key < 0) return st;
+            const auto name = cs::keyName (((key + ctx.view.globalPitch) % 12 + 12) % 12, cs::masterKeyIsMajor (ctx.view));
+            return ctx.view.globalPitch == 0 ? name : name + "  " + st;
+        };
+        pitch.setTooltip ("Pitch of every loop, in semitones; the key it lands in shows below");
         ctx.attach (out, ids::gain);
         out.name = "Out";
+        out.sub = [this] { return out.show (out.get()) + " dB"; };
+        out.setTooltip ("Output level");
 
-        for (auto* comp : std::initializer_list<juce::Component*> { &drag, &library, &play, &randomize, &samples, &slices, &guide, &pitch, &out, &midiOnly })
+        for (auto* comp : std::initializer_list<juce::Component*> { &drag, &passes, &refresh_, &library, &play, &randomize,
+                                                                    &samples, &slices, &guide, &pitch, &out, &midiOnly })
             addAndMakeVisible (comp);
-        play.textSize = 15.f;
         tick();
         refresh();
     }
@@ -142,13 +223,10 @@ struct TopBar : juce::Component
     void refresh()
     {
         play.label = ctx.param (ids::play) > 0.5f ? "Stop" : "Play";
-        guide.label = "Guide: " + juce::String (cs::guideName (ctx.view.guide.type));
-        const int key = cs::masterKey (ctx.view);
-        pitch.name = key < 0 ? juce::String ("Pitch")
-                             : "Pitch " + cs::keyName (((key + ctx.view.globalPitch) % 12 + 12) % 12,
-                                                             cs::masterKeyIsMajor (ctx.view));
+        guide.label = cs::guideName (ctx.view.guide.type);
         repaint();
         play.repaint();
+        pitch.repaint();
     }
 
     // Tempo, transport and output gain come from the host: repaint what moved.
@@ -168,28 +246,36 @@ struct TopBar : juce::Component
         if (const bool m = ctx.param (ids::midiOnly) > 0.5f; m != shownMidiOnly) { shownMidiOnly = m; midiOnly.repaint(); }
     }
 
-    juce::Rectangle<int> bpmArea() const { return { getWidth() / 2 - 60, 74, 120, 16 }; }
+    juce::Rectangle<int> bpmArea() const { return { 580, 78, 120, 16 }; }
 
     void paint (juce::Graphics& g) override
     {
-        const int mid = getWidth() / 2;
-        box (g, { mid - 232, 0, 464, 46 }, col::panel);
-        drawText (g, juce::String (shownBpm) + " BPM", bpmArea(), col::dim, 11.f);
+        drawLabel (g, "AUDIO + MIDI SLICER", { 16, 58, 220, 14 }, col::dim, 9.f, juce::Justification::centredLeft, Weight::medium, 0.12f);
+
+        // the transport: one panel, the play button standing out of it with a glow
+        rbox (g, { 431.f, -6.f, 418.f, 55.f }, col::panel);
+        g.setGradientFill ({ col::accent.withAlpha (0.28f), { 640.f, 30.f }, col::accent.withAlpha (0.f), { 640.f, 100.f }, true });
+        g.fillRect (560, 0, 160, 100);
+        rbox (g, { 591.f, -6.f, 98.f, 75.f }, col::play, col::accent);
+
+        drawLabel (g, juce::String (shownBpm) + " BPM", bpmArea(), col::accent, 10.f, juce::Justification::centred, Weight::medium);
+        drawLabel (g, "Guide", { 1060, 16, 46, 28 }, col::dim, 11.f, juce::Justification::centredRight);
     }
 
     void resized() override
     {
-        const int mid = getWidth() / 2;
-        drag.setBounds (16, 12, 210, 30);
-        library.setBounds (mid - 224, 8, 148, 30);
-        play.setBounds (mid - 62, 6, 124, 66);
-        randomize.setBounds (mid + 76, 8, 148, 30);
-        samples.setBounds (mid - 176, 48, 108, 24);
-        slices.setBounds (mid + 68, 48, 108, 24);
-        midiOnly.setBounds (mid + 68, 77, 108, 20);
-        guide.setBounds (getWidth() - 186, 12, 170, 30);
-        pitch.setBounds (getWidth() - 160, 48, 76, 66);
-        out.setBounds (getWidth() - 84, 48, 76, 66);
+        drag.setBounds (16, 16, 156, 30);
+        passes.setBounds (172, 16, 24, 30);
+        refresh_.setBounds (202, 16, 30, 30);
+        library.setBounds (431, 0, 160, 49);
+        play.setBounds (591, 0, 98, 69);
+        randomize.setBounds (689, 0, 160, 49);
+        samples.setBounds (472, 49, 105, 26);
+        slices.setBounds (703, 49, 105, 26);
+        midiOnly.setBounds (714, 80, 96, 16);
+        guide.setBounds (1112, 16, 152, 28);
+        pitch.setBounds (1154, 52, 60, 66);
+        out.setBounds (1215, 52, 60, 66);
     }
 };
 }

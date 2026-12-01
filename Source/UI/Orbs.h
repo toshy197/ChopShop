@@ -13,20 +13,19 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
     enum Tool { toolReplace = 0, toolSolo, toolMute, toolDelete, toolSettings, kTools };
 
     Context& ctx;
-    Btn choose { "Choose a loop", {} }, add { "+ Add a sample", {} };
+    Btn choose { "Choose a loop", {} };
     std::array<Btn, kTools> tools;
     cs::SliceRef hoverRef;
     cs::SliceRef lit;                 // the sounding slice, as last drawn
     int hoverSlot = -1;
-    std::function<void()> openLibrary;
+    std::function<void()> openLibrary, hoverChanged;
     std::function<void (int)> selectLoop, replaceLoop;
 
     explicit Orbs (Context& c) : ctx (c)
     {
-        choose.textSize = 15.f;
-        choose.onClick = add.onClick = [this] { if (openLibrary) openLibrary(); };
+        choose.text (13.f);
+        choose.onClick = [this] { if (openLibrary) openLibrary(); };
         addChildComponent (choose);
-        addChildComponent (add);
         setUpTools();
     }
 
@@ -43,10 +42,10 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
         const auto used = loadedSlots();
         const int index = used.indexOf (slot), n = juce::jmax (1, used.size());
         if (index < 0) return {};
-        const float d = juce::jmin ((float) getHeight() - 54.f, ((float) getWidth() - 16.f) / (float) n - 14.f);
+        const float d = juce::jmin ((float) getHeight() - 50.f, ((float) getWidth() - 16.f) / (float) n - 14.f);
         const float total = (float) n * d + (float) (n - 1) * 14.f;
         const float x = ((float) getWidth() - total) * 0.5f + (float) index * (d + 14.f);
-        return { x, ((float) getHeight() - 46.f - d) * 0.5f, d, d };   // room for the name and the add button
+        return { x, ((float) getHeight() - 20.f - d) * 0.5f, d, d };   // room below for the loop's line
     }
 
     // sunflower layout: stable, evenly spread, order = slice order
@@ -84,8 +83,7 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
     juce::Rectangle<int> toolArea (int slot) const
     {
         const auto b = orbBounds (slot);
-        return juce::Rectangle<int> (kTools * 28 + 18, 26)
-                   .withCentre ({ juce::roundToInt (b.getCentreX()), juce::roundToInt (b.getBottom()) - 7 });
+        return juce::Rectangle<int> (218, 32).withCentre ({ juce::roundToInt (b.getCentreX()), juce::roundToInt (b.getBottom()) - 14 });
     }
 
     // "name · Slice 3 · 0.20 s"
@@ -102,10 +100,12 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
     void setHover (cs::SliceRef ref, int slot)
     {
         if (ref == hoverRef && slot == hoverSlot) return;
+        const bool loopChanged = slot != hoverSlot;
         hoverRef = ref;
         hoverSlot = slot;
         showTools();
         repaint();
+        if (loopChanged && hoverChanged) hoverChanged();
     }
 
     void hoverAt (juce::Point<float> p)
@@ -140,7 +140,6 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
     {
         const int n = ctx.view.loadedCount();
         choose.setVisible (n == 0);
-        add.setVisible (n > 0 && n < cs::kMaxLoops && ctx.selectedLoop < 0);
         if (hoverSlot >= 0 && ! ctx.view.loops[(size_t) hoverSlot].loaded()) hoverSlot = -1;
         if (hoverRef.valid() && ! cs::patterns::refExists (ctx.view, hoverRef)) hoverRef = {};
         showTools();
@@ -151,8 +150,29 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
     void resized() override
     {
         choose.setBounds (getLocalBounds().withSizeKeepingCentre (170, 42).translated (0, 60));
-        add.setBounds (getWidth() / 2 - 75, getHeight() - 26, 150, 22);
         showTools();
+    }
+
+    // The thin corner marks around the circles.
+    void paintFrame (juce::Graphics& g, juce::Rectangle<float> r) const
+    {
+        constexpr float arm = 13.f, t = 1.2f;
+        g.setColour (col::accent);
+        for (bool right : { false, true })
+            for (bool bottom : { false, true })
+            {
+                const float x = right ? r.getRight() - t : r.getX(), y = bottom ? r.getBottom() - t : r.getY();
+                g.fillRect (right ? r.getRight() - arm : r.getX(), y, arm, t);
+                g.fillRect (x, bottom ? r.getBottom() - arm : r.getY(), t, arm);
+            }
+    }
+
+    // The loop's line under its circle: "name · 130 BPM · E Min".
+    juce::String loopLine (int slot) const
+    {
+        const auto& l = ctx.view.loops[(size_t) slot];
+        const auto dot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+        return l.name + dot + juce::String (juce::roundToInt (l.tempo)) + " BPM" + dot + cs::keyName (l.key, l.keyMajor);
     }
 
     void paint (juce::Graphics& g) override
@@ -164,32 +184,39 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             g.setColour (col::line);
             g.drawEllipse (juce::Rectangle<float> (220, 220).withCentre (c), 1.f);
             g.drawEllipse (juce::Rectangle<float> (96, 96).withCentre (c), 2.f);
-            drawText (g, "OR DROP YOUR OWN", getLocalBounds().withSizeKeepingCentre (260, 18).translated (0, 96), col::dim, 12.f);
+            drawLabel (g, "OR DROP YOUR OWN", getLocalBounds().withSizeKeepingCentre (260, 18).translated (0, 96), col::dim, 9.f,
+                       juce::Justification::centred, Weight::medium, 0.12f);
             return;
         }
 
         const auto clip = g.getClipBounds().toFloat();
+        juce::Rectangle<float> all;
+        for (int slot : used) all = all.isEmpty() ? orbBounds (slot) : all.getUnion (orbBounds (slot));
+        paintFrame (g, all.expanded (11.f));
+
         for (int slot : used)
         {
             const auto b = orbBounds (slot);
-            if (! b.expanded (4.f, 24.f).intersects (clip)) continue;
+            if (! b.expanded (4.f, 40.f).intersects (clip)) continue;
             const auto& loop = ctx.view.loops[(size_t) slot];
-            g.setGradientFill ({ juce::Colour (0xff2a1a55).withAlpha (0.75f), b.getCentre(),
-                                 juce::Colour (0xff12082a).withAlpha (0.75f), b.getBottomRight(), true });
+            const float scale = b.getWidth() / 370.f;
+
+            // the design's radial fill: lighter near the upper left, darkest at 70 %, a little lighter at the rim
+            juce::ColourGradient fill (juce::Colour (0xff37305c), b.getCentre().translated (-10.f * scale, -5.f * scale),
+                                       juce::Colour (0xff32204f), b.getCentre().translated (182.f * scale, -5.f * scale), true);
+            fill.addColour (0.7, juce::Colour (0xff1b1236));
+            g.setGradientFill (fill);
             g.fillEllipse (b);
             const bool marked = ctx.selectedLoop == slot || hoverSlot == slot;
-            g.setColour (marked ? col::accent : col::line);
-            g.drawEllipse (b, ctx.selectedLoop == slot ? 2.f : 1.f);
+            g.setColour (marked ? col::accent : juce::Colour (0xff7770b0));
+            g.drawEllipse (b.expanded (0.6f), ctx.selectedLoop == slot ? 2.f : 1.2f);
 
-            g.setColour (col::dim.withAlpha (loop.mute ? 0.3f : 0.8f));
+            g.setColour (col::dot.withAlpha (loop.mute ? 0.25f : 0.62f));
             for (int i = 0; i < (int) loop.starts.size(); ++i)
-            {
-                const auto p = dotPosition ({ slot, i });
-                g.drawEllipse (juce::Rectangle<float> (7, 7).withCentre (p), 1.f);
-                g.fillEllipse (juce::Rectangle<float> (2, 2).withCentre (p));
-            }
-            if (slot != hoverSlot)
-                drawText (g, loop.name, b.toNearestInt().withY ((int) b.getBottom() + 2).withHeight (16), col::dim, 12.f);
+                g.drawEllipse (juce::Rectangle<float> (4.f, 4.f).withCentre (dotPosition ({ slot, i })), 0.8f);
+
+            drawLabel (g, loopLine (slot), b.toNearestInt().withY ((int) b.getBottom() + 14).withHeight (16).expanded (used.size() == 1 ? 60 : 6, 0),
+                       col::dim, 10.f, juce::Justification::centred);
         }
 
         // the sequence as a path through its slices
@@ -204,25 +231,37 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             else path.startNewSubPath (p);
             started = true;
         }
-        g.setColour (col::accent.withAlpha (0.45f));
-        g.strokePath (path, juce::PathStrokeType (1.2f));
+        g.setColour (col::accent.withAlpha (0.55f));
+        g.strokePath (path, juce::PathStrokeType (1.f));
 
+        // the slices the sequence uses: white with a soft glow; the sounding one in cyan with a ring
         for (const auto& cell : ctx.view.pattern.cells)
         {
             const auto ref = cs::patterns::refOf (ctx.view, cell);
-            if (! cs::patterns::refExists (ctx.view, ref)) continue;
+            if (! cs::patterns::refExists (ctx.view, ref) || ref == lit) continue;
             const auto p = dotPosition (ref);
-            const bool now = ref == lit;
-            g.setColour (colourOf (ref).withAlpha (0.35f));
-            g.fillEllipse (juce::Rectangle<float> (now ? 24.f : 14.f, now ? 24.f : 14.f).withCentre (p));
-            g.setColour (juce::Colours::white);
-            g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (p));
+            g.setGradientFill ({ juce::Colours::white.withAlpha (0.22f), p, juce::Colours::white.withAlpha (0.f), p.translated (12.f, 0.f), true });
+            g.fillEllipse (juce::Rectangle<float> (24.f, 24.f).withCentre (p));
+            g.setColour (col::text);
+            g.fillEllipse (juce::Rectangle<float> (7.f, 7.f).withCentre (p));
+        }
+        if (cs::patterns::refExists (ctx.view, lit))
+        {
+            const auto p = dotPosition (lit);
+            const juce::Colour cyan (0xff5fe0ff);
+            g.setGradientFill ({ cyan.withAlpha (0.3f), p, cyan.withAlpha (0.f), p.translated (14.f, 0.f), true });
+            g.fillEllipse (juce::Rectangle<float> (28.f, 28.f).withCentre (p));
+            g.setColour (cyan);
+            g.drawEllipse (juce::Rectangle<float> (23.f, 23.f).withCentre (p), 1.f);
+            g.fillEllipse (juce::Rectangle<float> (10.f, 10.f).withCentre (p));
         }
 
         if (hoverSlot >= 0)
         {
-            box (g, toolArea (hoverSlot), col::panel, col::accent.withAlpha (0.6f));
-            paintName (g, hoverSlot);
+            const auto t = toolArea (hoverSlot).toFloat();
+            rbox (g, t, col::panel);
+            g.setColour (col::line);
+            g.fillRect (t.getX() + 153.f, t.getY() + 8.f, 1.f, t.getHeight() - 16.f);
         }
         if (hoverRef.valid())
             paintSlice (g, hoverRef);
@@ -275,6 +314,7 @@ private:
         return sliceColour (ref.loop, (float) ref.slice / (float) n);
     }
 
+
     void paintSlice (juce::Graphics& g, cs::SliceRef ref) const
     {
         const auto p = dotPosition (ref);
@@ -286,41 +326,24 @@ private:
         g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (p));
 
         const auto text = sliceInfo (ref);
-        const int w = juce::jmin (getWidth(), juce::GlyphArrangement::getStringWidthInt (font (12.f), text) + 20);
+        const int w = juce::jmin (getWidth(), juce::GlyphArrangement::getStringWidthInt (pt (10.f), text) + 24);
         const int x = juce::jlimit (0, getWidth() - w, juce::roundToInt (p.x) - w / 2);
-        const int y = p.y > 40.f ? juce::roundToInt (p.y) - 36 : juce::roundToInt (p.y) + 14;
-        box (g, { x, y, w, 24 }, col::panel, colour);
-        drawText (g, text, { x + 4, y, w - 8, 24 }, col::text, 12.f);
+        const int y = p.y > 40.f ? juce::roundToInt (p.y) - 38 : juce::roundToInt (p.y) + 14;
+        rbox (g, juce::Rectangle<int> (x, y, w, 24).toFloat(), col::panel, colour);
+        drawLabel (g, text, { x + 4, y, w - 8, 24 }, col::text, 10.f, juce::Justification::centred);
     }
 
-    void paintName (juce::Graphics& g, int slot) const
-    {
-        const auto& l = ctx.view.loops[(size_t) slot];
-        const auto info = juce::String (juce::roundToInt (l.tempo)) + " BPM" + juce::String::fromUTF8 (" \xc2\xb7 ")
-                          + cs::keyName (l.key, l.keyMajor);
-        const int nameWidth = juce::GlyphArrangement::getStringWidthInt (font (12.f), l.name) + 8;
-        const int infoWidth = juce::GlyphArrangement::getStringWidthInt (font (11.f), info) + 8;
-        const int w = juce::jmin (getWidth(), nameWidth + infoWidth + 14);
-        const auto tools_ = toolArea (slot);
-        const juce::Rectangle<int> r (juce::jlimit (0, getWidth() - w, tools_.getCentreX() - w / 2), tools_.getBottom() + 1, w, 18);
-        box (g, r, col::panel);
-        auto inner = r.reduced (5, 0);
-        drawText (g, info, inner.removeFromRight (infoWidth), col::dim, 11.f);
-        drawText (g, l.name, inner, col::text, 12.f);
-    }
-
+    // The bar of tools across the bottom of a circle: replace, solo, mute, delete | settings.
     void showTools()
     {
         const bool shown = hoverSlot >= 0 && ctx.view.loops[(size_t) hoverSlot].loaded();
-        auto r = shown ? toolArea (hoverSlot).reduced (3, 2) : juce::Rectangle<int>();
+        const auto area = shown ? toolArea (hoverSlot) : juce::Rectangle<int>();
         for (int i = 0; i < kTools; ++i)
         {
             auto& t = tools[(size_t) i];
             t.setVisible (shown);
-            if (! shown) continue;
-            if (i == toolSettings) r.removeFromLeft (6);
-            t.setBounds (r.removeFromLeft (26));
-            r.removeFromLeft (2);
+            if (shown)
+                t.setBounds (area.getX() + (i == toolSettings ? 169 : 2 + i * 38), area.getY() + 3, 36, area.getHeight() - 6);
         }
     }
 
@@ -355,37 +378,18 @@ private:
         };
         tools[toolSettings].onClick = [this] { if (hoverSlot >= 0 && selectLoop) selectLoop (hoverSlot); };
 
-        tools[toolReplace].icon = [] (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c)   // two arrows
-        {
-            g.setColour (c);
-            const float x0 = r.getX(), x1 = r.getRight(), top = r.getY() + 4.f, bottom = r.getBottom() - 4.f;
-            g.drawArrow ({ x0, top, x1, top }, 1.5f, 6.f, 5.f);
-            g.drawArrow ({ x1, bottom, x0, bottom }, 1.5f, 6.f, 5.f);
-        };
-        tools[toolDelete].icon = [] (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c)    // bin
-        {
-            g.setColour (c);
-            g.fillRect (r.getX() + 1.f, r.getY() + 2.f, 12.f, 2.f);
-            g.fillRect (r.getX() + 5.f, r.getY(), 4.f, 2.f);
-            g.fillRect (r.getX() + 3.f, r.getY() + 5.f, 8.f, 9.f);
-        };
-        tools[toolSettings].icon = [] (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c)  // sliders
-        {
-            g.setColour (c);
-            const float knob[] { 9.f, 3.f, 7.f };
-            for (int i = 0; i < 3; ++i)
-            {
-                const float y = r.getY() + 2.f + 5.f * (float) i;
-                g.fillRect (r.getX(), y, r.getWidth(), 1.5f);
-                g.fillRect (r.getX() + knob[i], y - 1.5f, 3.f, 4.5f);
-            }
-        };
+        tools[toolReplace].glyph = &icons::swap;
+        tools[toolDelete].glyph = &icons::trash;
+        tools[toolSettings].glyph = &icons::sliders;
 
         const char* tips[] { "Replace sample", "Solo", "Mute", "Delete loop", "Loop and slice settings" };
         for (int i = 0; i < kTools; ++i)
         {
-            tools[(size_t) i].setTooltip (tips[i]);
-            addChildComponent (tools[(size_t) i]);
+            auto& t = tools[(size_t) i];
+            t.look = Btn::Look::flat;
+            t.text (12.f).align = juce::Justification::centred;
+            t.setTooltip (tips[i]);
+            addChildComponent (t);
         }
     }
 };

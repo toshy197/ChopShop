@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ChopShop VERSION 0.8.2 LANGUAGES C CXX)
+project(ChopShop VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,16 @@ target_link_libraries(ChopShopCore INTERFACE
     juce::juce_audio_basics juce::juce_audio_formats juce::juce_core
     juce::juce_data_structures juce::juce_dsp)
 
+# ---- interface font: Inter (SIL Open Font License, Resources/fonts/OFL.txt), built into the binary
+juce_add_binary_data(ChopShopFonts
+    HEADER_NAME ChopShopFonts.h
+    NAMESPACE ChopShopFonts
+    SOURCES
+        Resources/fonts/Inter-Regular.ttf
+        Resources/fonts/Inter-Medium.ttf
+        Resources/fonts/Inter-SemiBold.ttf
+        Resources/fonts/Inter-Bold.ttf)
+
 # ---- tests -----------------------------------------------------------------------------------
 if(CHOPSHOP_BUILD_TESTS)
     enable_testing()
@@ -66,7 +76,7 @@ if(CHOPSHOP_BUILD_TESTS)
     chopshop_add_test(ChopShopUiTest Tests/UiTest.cpp)
     foreach(t ChopShopProcessorTest ChopShopUiTest)
         target_sources(${t} PRIVATE Source/PluginProcessor.cpp Source/UI/Editor.cpp)
-        target_link_libraries(${t} PRIVATE
+        target_link_libraries(${t} PRIVATE ChopShopFonts
             juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics)
     endforeach()
 endif()
@@ -95,6 +105,7 @@ if(CHOPSHOP_BUILD_PLUGIN)
     target_link_libraries(ChopShop
         PRIVATE
             ChopShopCore
+            ChopShopFonts
             juce::juce_audio_processors juce::juce_audio_utils
             juce::juce_gui_basics juce::juce_gui_extra
         PUBLIC

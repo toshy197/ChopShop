@@ -85,8 +85,10 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
     void repaintHead (float head)
     {
         if (head >= 0.f)
-            repaint ((int) std::floor (xOfStep (head)) - 2, 0, 6, getHeight());
+            repaint ((int) std::floor (xOfStep (head)) - 6, 0, 13, getHeight());
     }
+
+    static constexpr float kTop = 19.f;   // the bar.beat numbers above the cells
 
     const cs::Pattern& pattern() const { return ctx.view.pattern; }
 
@@ -134,19 +136,19 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
     juce::Point<float> fadeInHandle (int i) const
     {
         const auto r = cellBounds (i);
-        return { r.getX() + r.getWidth() * pattern().cells[(size_t) i].fadeIn + 4.f, 6.f };
+        return { r.getX() + r.getWidth() * pattern().cells[(size_t) i].fadeIn + 3.f, kTop + 3.f };
     }
     juce::Point<float> fadeOutHandle (int i) const
     {
         const auto r = cellBounds (i);
-        return { r.getRight() - r.getWidth() * pattern().cells[(size_t) i].fadeOut - 4.f, 6.f };
+        return { r.getRight() - r.getWidth() * pattern().cells[(size_t) i].fadeOut - 3.f, kTop + 3.f };
     }
     juce::Point<float> gateHandle (int i) const
     {
         const auto r = cellBounds (i);
         // kept inside the cell: at 100 % its position would otherwise belong to the next cell
         const float x = r.getX() + r.getWidth() * pattern().cells[(size_t) i].gate;
-        return { juce::jlimit (r.getX() + 6.f, juce::jmax (r.getX() + 6.f, r.getRight() - 7.f), x), r.getHeight() - 7.f };
+        return { juce::jlimit (r.getX() + 6.f, juce::jmax (r.getX() + 6.f, r.getRight() - 7.f), x), r.getHeight() - 4.f };
     }
     juce::Point<float> curveHandle (int i, bool in) const
     {
@@ -154,9 +156,10 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         const auto& c = pattern().cells[(size_t) i];
         const float w = r.getWidth() * (in ? c.fadeIn : c.fadeOut);
         const float y = std::pow (0.5f, std::pow (2.f, 2.f * (in ? c.curveIn : c.curveOut)));
-        return { in ? r.getX() + w * 0.5f : r.getRight() - w * 0.5f, r.getHeight() * (1.f - y) };
+        return { in ? r.getX() + w * 0.5f : r.getRight() - w * 0.5f, kTop + (r.getHeight() - kTop) * (1.f - y) };
     }
 
+    // Fade, curve and gate handles belong to the selected cell; edges and bodies to every cell.
     Zone hit (juce::Point<float> p, int& cell) const
     {
         cell = pat::cellAt (pattern(), stepAt (p.x));
@@ -164,11 +167,14 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         const auto& c = pattern().cells[(size_t) cell];
         if (c.pid < 0) return Zone::body;
         auto close = [&] (juce::Point<float> h) { return p.getDistanceFrom (h) < 8.f; };
-        if (close (fadeInHandle (cell))) return Zone::fadeIn;
-        if (close (fadeOutHandle (cell))) return Zone::fadeOut;
-        if (close (gateHandle (cell))) return Zone::gate;
-        if (c.fadeIn > 0.04f && close (curveHandle (cell, true))) return Zone::curveIn;
-        if (c.fadeOut > 0.04f && close (curveHandle (cell, false))) return Zone::curveOut;
+        if (cell == ctx.selectedCell)
+        {
+            if (close (fadeInHandle (cell))) return Zone::fadeIn;
+            if (close (fadeOutHandle (cell))) return Zone::fadeOut;
+            if (close (gateHandle (cell))) return Zone::gate;
+            if (c.fadeIn > 0.04f && close (curveHandle (cell, true))) return Zone::curveIn;
+            if (c.fadeOut > 0.04f && close (curveHandle (cell, false))) return Zone::curveOut;
+        }
         const auto r = cellBounds (cell);
         if (p.x - r.getX() < 5.f) return Zone::leftEdge;
         if (r.getRight() - p.x < 5.f) return Zone::rightEdge;
@@ -180,25 +186,39 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         const auto& p = pattern();
         const float w = stepWidth(), h = (float) getHeight();
         const double bpm = ctx.proc.currentBpm();   // counts for loops that are not time-stretched
-        box (g, getLocalBounds(), col::space);
+        box (g, getLocalBounds(), col::lane, col::line);
         const auto clip = g.getClipBounds().toFloat();
+
+        // step lines, stronger on the beats, with bar.beat numbers above the cells
         const int beat = juce::jmax (1, p.division / juce::jmax (1, p.beatUnit));
         const int lastStep = juce::jmin (p.totalSteps() - 1, (int) stepPos (clip.getRight()) + 1);
-        for (int s = juce::jmax (1, (int) stepPos (clip.getX())); s <= lastStep; ++s)
+        const float beatWidth = w * (float) beat;
+        for (int s = juce::jmax (0, (int) stepPos (clip.getX()) - beat); s <= lastStep; ++s)
         {
-            g.setColour (col::line.withAlpha (s % p.stepsPerBar() == 0 ? 1.f : s % beat == 0 ? 0.6f : 0.22f));
-            g.fillRect (xOfStep (s), 0.f, 1.f, h);
+            const float x = xOfStep (s);
+            if (s % beat == 0)
+            {
+                if (s > 0) { g.setColour (col::beat); g.fillRect (x, 0.f, 1.f, h); }
+                if (beatWidth >= 22.f)
+                    drawLabel (g, juce::String (s / p.stepsPerBar() + 1) + "." + juce::String ((s % p.stepsPerBar()) / beat + 1),
+                               { (int) x + 7, 3, juce::jmin (60, (int) beatWidth - 8), 14 }, col::label, 8.f, juce::Justification::centredLeft, Weight::medium);
+            }
+            else if (w >= 6.f)
+            {
+                g.setColour (col::step);
+                g.fillRect (x, 0.f, 0.6f, h);
+            }
         }
 
         for (int i = 0; i < (int) p.cells.size(); ++i)
         {
             const auto& c = p.cells[(size_t) i];
-            const auto r = cellBounds (i).reduced (0.5f, 0.f);
-            if (! r.expanded (8.f, 0.f).intersects (clip)) continue;
+            const auto r = cellBounds (i).withTop (kTop);
+            if (! r.expanded (8.f, 20.f).intersects (clip)) continue;
             const bool selected = i == ctx.selectedCell;
             if (selected)
             {
-                g.setColour (col::line.withAlpha (0.5f));
+                g.setColour (col::chosen);
                 g.fillRect (r);
             }
 
@@ -212,26 +232,30 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                 const auto colour = sliceColour (ref.loop, (float) ref.slice / (float) n);
                 const float hit = r.getWidth() / (float) c.repeats;
                 // what a hit really plays: from the cell's place in its slice, for as long as the hit
-                // lasts or the slice has audio left
+                // lasts or the slice has audio left; drawn low in the cell, as in the design
                 const double span = pat::sourceSamplesOf (l, pat::beatsPlayed (p, l, (double) c.length / c.repeats, c.pitch, bpm));
                 const double a = from + pat::sourceSamplesOf (l, c.skip);
                 const double heard = juce::jlimit (0.0, span, (double) to - a);
                 if (heard >= 2.0)
+                {
+                    juce::Graphics::ScopedSaveState keep (g);
+                    g.reduceClipRegion (r.toNearestInt());
                     for (int k = 0; k < c.repeats; ++k)
                     {
                         g.setColour (colour.withAlpha (k == 0 ? 1.f : 0.65f));
                         drawWave (g, *l.source, (int) a, (int) (a + heard),
-                                  { r.getX() + (float) k * hit, 14.f, (hit - 1.f) * (float) (heard / span), h - 28.f });
+                                  { r.getX() + (float) k * hit, 40.f, (hit - 1.f) * (float) (heard / span), 56.f });
                     }
+                }
 
                 // what the gate removes
                 const float gate = 1.f - shownGate * (1.f - c.gate);
                 g.setColour (juce::Colours::black.withAlpha (0.55f));
                 for (int k = 0; k < c.repeats; ++k)
-                    g.fillRect (r.getX() + (float) k * hit + hit * gate, 1.f, hit * (1.f - gate), h - 2.f);
+                    g.fillRect (r.getX() + (float) k * hit + hit * gate, kTop, hit * (1.f - gate), h - kTop);
 
                 // fade curves
-                g.setColour (juce::Colours::white.withAlpha (0.9f));
+                g.setColour (col::text.withAlpha (selected ? 0.95f : 0.55f));
                 for (bool in : { true, false })
                 {
                     const float fade = in ? c.fadeIn : c.fadeOut;
@@ -242,62 +266,90 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                     {
                         const float x = (float) k / 24.f;
                         const float px = in ? r.getX() + x * fade * r.getWidth() : r.getRight() - x * fade * r.getWidth();
-                        const float py = h * (1.f - std::pow (x, exponent));
+                        const float py = kTop + (h - kTop) * (1.f - std::pow (x, exponent));
                         if (k == 0) path.startNewSubPath (px, py);
                         else path.lineTo (px, py);
                     }
-                    g.strokePath (path, juce::PathStrokeType (1.2f));
+                    g.strokePath (path, juce::PathStrokeType (1.f));
                     if (selected && fade > 0.04f)
                         g.drawEllipse (juce::Rectangle<float> (7, 7).withCentre (curveHandle (i, in)), 1.2f);
                 }
 
-                g.setColour (selected ? juce::Colours::white : col::accent);
-                g.fillRect (r.getX(), 0.f, 1.5f, h);
-                for (auto handle : { fadeInHandle (i), fadeOutHandle (i) })
-                    g.fillRect (juce::Rectangle<float> (7, 7).withCentre (handle));
-                juce::Path tri;
-                const auto gh = gateHandle (i);
-                tri.addTriangle (gh.x - 5.f, h - 1.f, gh.x + 5.f, h - 1.f, gh.x, h - 11.f);
-                g.fillPath (tri);
+                // the slice's colour down the cell's left edge
+                g.setColour (colour);
+                g.fillRect (r.getX(), kTop, 1.4f, h - kTop);
 
-                if (c.repeats > 1)
-                    drawText (g, "x" + juce::String (c.repeats), r.toNearestInt().removeFromBottom (16), col::text, 11.f);
-                juce::String tags;
-                if (c.bus1) tags << "B1 ";
-                if (c.bus2) tags << "B2 ";
-                if (c.pitch != 0) tags << (c.pitch > 0 ? "+" : "") << c.pitch;
-                drawText (g, tags, r.toNearestInt().reduced (10, 1).removeFromTop (14), col::text, 10.f, juce::Justification::centredLeft);
+                juce::StringArray tags;
+                if (c.bus1) tags.add ("B1");
+                if (c.bus2) tags.add ("B2");
+                if (c.pitch != 0) tags.add ((c.pitch > 0 ? "+" : "") + juce::String (c.pitch));
+                if (c.repeats > 1) tags.add (juce::String::fromUTF8 ("\xc3\x97") + juce::String (c.repeats));
+                drawLabel (g, tags.joinIntoString ("  "), r.toNearestInt().reduced (6, 0).withY ((int) kTop + 2).withHeight (12),
+                           col::tag, 8.f, juce::Justification::centredLeft, Weight::semibold);
             }
             else if (c.pid < 0)
-                drawText (g, "empty", r.toNearestInt(), col::dim, 11.f);
+                drawLabel (g, "empty", r.toNearestInt(), col::dim, 9.f, juce::Justification::centred);
 
             if (c.locked)
             {
-                g.setColour (col::warn.withAlpha (0.18f));
+                g.setColour (col::warn.withAlpha (0.14f));
                 g.fillRect (r);
-                drawText (g, "LOCK", r.toNearestInt().withTrimmedTop ((int) h - 30).withHeight (14), col::warn, 10.f, juce::Justification::centred, true);
+                drawIcon (g, icons::lock, { r.getRight() - 18.f, h - 18.f, 11.f, 13.f }, col::warn);
             }
             if (selected)
             {
                 g.setColour (col::accent);
-                g.drawRect (r, 1.f);
+                g.drawRect (r.expanded (1.5f, 0.f).withTop (kTop - 1.5f).withBottom (h + 1.5f), 1.5f);
+                // the handles: fades at the top corners, the gate at the bottom, a grip at the top
+                g.setColour (col::text);
+                if (c.pid >= 0)
+                {
+                    for (auto handle : { fadeInHandle (i), fadeOutHandle (i) })
+                        g.fillRect (juce::Rectangle<float> (5, 5).withCentre (handle));
+                    juce::Path tri;
+                    const auto gh = gateHandle (i);
+                    tri.addTriangle (gh.x - 5.f, h, gh.x + 5.f, h, gh.x, h - 6.f);
+                    g.fillPath (tri);
+                }
+                if (r.getWidth() >= 30.f)
+                {
+                    const auto grip = juce::Rectangle<float> (24.f, 12.f).withCentre ({ r.getCentreX(), kTop - 1.f });
+                    g.fillRoundedRectangle (grip, 2.f);
+                    g.setColour (col::panel);
+                    for (float side : { -1.f, 1.f })
+                    {
+                        juce::Path chevron;
+                        const auto m = grip.getCentre().translated (side * 3.5f, 0.f);
+                        chevron.startNewSubPath (m.x - side * 1.5f, m.y - 3.f);
+                        chevron.lineTo (m.x + side * 1.5f, m.y);
+                        chevron.lineTo (m.x - side * 1.5f, m.y + 3.f);
+                        g.strokePath (chevron, juce::PathStrokeType (1.2f));
+                    }
+                }
             }
         }
 
         if (hoverStep >= 0 && pat::cellAt (p, hoverStep) < 0)
-            drawText (g, "+", juce::Rectangle<float> (xOfStep (hoverStep), 0.f, w, h).toNearestInt(), col::dim, 24.f);
+            drawText (g, "+", juce::Rectangle<float> (xOfStep (hoverStep), kTop, w, h - kTop).toNearestInt(), col::dim, 24.f);
         if (dropStep >= 0)
         {
             const int i = pat::cellAt (p, dropStep);
-            const auto r = i >= 0 ? cellBounds (i) : juce::Rectangle<float> (xOfStep (dropStep), 0.f, w, h);
+            const auto r = i >= 0 ? cellBounds (i).withTop (kTop) : juce::Rectangle<float> (xOfStep (dropStep), kTop, w, h - kTop);
             g.setColour (col::accent);
             g.drawRect (r, 2.f);
         }
 
+        // the playhead: a cyan glow, a white line and a head on top
         if (shownHead >= 0.f)
         {
-            g.setColour (juce::Colours::white);
-            g.fillRect (xOfStep (shownHead), 0.f, 1.5f, h);
+            const float x = xOfStep (shownHead);
+            g.setColour (juce::Colour (0xff5fe0ff).withAlpha (0.35f));
+            g.fillRect (x - 2.f, 0.f, 5.f, h);
+            g.setColour (col::text);
+            g.fillRect (x, 0.f, 1.5f, h);
+            juce::Path head;
+            head.addTriangle (x - 3.25f, 0.f, x + 4.75f, 0.f, x + 0.75f, 6.f);
+            g.fillPath (head);
         }
     }
 
@@ -509,10 +561,30 @@ struct CellBar : juce::Component
         value (repeats, "re", 1, 8, 1, [] (const cs::Cell& k) { return (float) k.repeats; }, [] (cs::Cell& k, float v) { k.repeats = juce::roundToInt (v); });
         value (gate, "gt", 5, 100, 100, [] (const cs::Cell& k) { return k.gate * 100.f; }, [] (cs::Cell& k, float v) { k.gate = v / 100.f; });
         value (gain, "dB", -24, 12, 0, [] (const cs::Cell& k) { return k.gainDb; }, [] (cs::Cell& k, float v) { k.gainDb = v; });
+        // signed and multiplied as in the design: +0 st, x1 re, +0 dB
+        pitch.show = [] (float v) { const int x = juce::roundToInt (-24.f + v * 48.f); return (x >= 0 ? "+" : "") + juce::String (x) + " st"; };
+        repeats.show = [] (float v) { return juce::String::fromUTF8 ("\xc3\x97") + juce::String (juce::roundToInt (1.f + v * 7.f)) + " re"; };
+        gain.show = [] (float v) { const int x = juce::roundToInt (-24.f + v * 36.f); return (x >= 0 ? "+" : "") + juce::String (x) + " dB"; };
+
+        bus1.text (10.f, col::soft);
+        bus2.text (10.f, col::soft);
+        bus1.look = bus2.look = Btn::Look::flat;
+        const icons::Icon* glyphs[] { &icons::lock, &icons::shuffle, &icons::copy, &icons::trash };
+        const char* tips[] { "Lock: randomise leaves this cell alone (right-click a cell does the same)", "Another slice", "Copy to the next cell", "Delete (or the Delete key)" };
+        Btn* icons_[] { &lock, &shuffle, &copy, &remove };
+        for (int i = 0; i < 4; ++i)
+        {
+            icons_[i]->label = {};
+            icons_[i]->glyph = glyphs[i];
+            icons_[i]->look = Btn::Look::flat;
+            icons_[i]->setTooltip (tips[i]);
+        }
 
         for (auto* comp : std::initializer_list<juce::Component*> { &bus1, &bus2, &pitch, &repeats, &gate, &gain, &lock, &shuffle, &copy, &remove })
             addAndMakeVisible (comp);
     }
+
+    static constexpr int kBarWidth = 576;
 
     const cs::Cell* cell() const
     {
@@ -544,6 +616,8 @@ struct CellBar : juce::Component
             const bool all = mods.isCommandDown();
             ctx.gestureEdit ([&] (cs::Project& p) { forCells (p, i, all, [&] (cs::Cell& k) { set (k, x); }); });
         };
+        d.frame = false;
+        d.points = 10.f;
     }
 
     void refresh()
@@ -552,15 +626,23 @@ struct CellBar : juce::Component
         repaint();
         for (auto* child : getChildren()) child->repaint();
     }
-    void paint (juce::Graphics& g) override { box (g, getLocalBounds(), col::panel); }
+    void paint (juce::Graphics& g) override { rbox (g, getLocalBounds().toFloat(), col::bar, col::barEdge); }
+    // As the design: six fields, then the icons 45 apart; 576 x 31.
     void resized() override
     {
-        auto r = getLocalBounds().reduced (4, 3);
-        for (auto* comp : std::initializer_list<juce::Component*> { &bus1, &bus2, &pitch, &repeats, &gate, &gain, &lock, &shuffle, &copy, &remove })
+        const int widths[] { 51, 51, 61, 59, 59, 65 };
+        int x = 7;
+        Btn* bus[] { &bus1, &bus2 };
+        Drag* values[] { &pitch, &repeats, &gate, &gain };
+        for (int i = 0; i < 6; ++i)
         {
-            comp->setBounds (r.removeFromLeft (62));
-            r.removeFromLeft (3);
+            juce::Component* c = i < 2 ? static_cast<juce::Component*> (bus[i]) : static_cast<juce::Component*> (values[i - 2]);
+            c->setBounds (x, 4, widths[i], 23);
+            x += widths[i] + 5;
         }
+        int i = 0;
+        for (auto* b : { &lock, &shuffle, &copy, &remove })
+            b->setBounds (398 + 45 * i++ - 6, 4, 40, 23);
     }
 };
 
@@ -700,23 +782,43 @@ struct PresetPanel : juce::Component
 struct SequenceView : juce::Component
 {
     Context& ctx;
-    Btn choose, previous { "<", {} }, next { ">", {} }, random { "*", {} }, gridLeft { "<", {} }, gridRight { ">", {} }, shiftMode { "Grid", {} },
-        half { "/2", {} }, twice { "x2", {} }, lock { "Lock len", {} }, rndClear { "Rnd / Clear", {} };
+    Btn choose, previous, next, random, gridLeft, gridRight, shiftMode { "Grid", {} },
+        half, twice, lock, gridSettings, rndClear { "Rnd / Clear", {} };
     Drag swing, division, beats, unit;
     CellGrid grid;
     CellBar bar;
     bool fadeIn = true, fadeOut = true;
     bool shiftBySlice = false;        // the arrows move the sounds along the cells, not the whole sequence
+    bool showGrid = true;             // the grid settings (Swing to the length lock) are shown
+    bool shownRunning = false;
     std::function<void()> openPresets, openRndClear;
 
     explicit SequenceView (Context& c) : ctx (c), grid (c), bar (c)
     {
+        const auto left = juce::String::fromUTF8 ("\xe2\x80\xb9"), right = juce::String::fromUTF8 ("\xe2\x80\xba");
+        previous.label = gridLeft.label = left;
+        next.label = gridRight.label = right;
+        half.label = juce::String::fromUTF8 ("\xc3\xb7") + "2";
+        twice.label = juce::String::fromUTF8 ("\xc3\x97") + "2";
+        for (auto* b : { &choose, &previous, &next, &gridLeft, &gridRight, &shiftMode, &half, &twice, &rndClear })
+            b->text (11.f, col::soft);
+        choose.glyph = rndClear.glyph = &icons::chevronDown;
+        choose.glyphAfter = rndClear.glyphAfter = true;
+        choose.padLeft = choose.padRight = 12;
+        rndClear.padLeft = rndClear.padRight = 14;
+        random.glyph = &icons::sparkle;
+        random.glyphScale = 0.875f;
+        lock.glyph = &icons::lock;
+        gridSettings.glyph = &icons::sliders;
+
         grid.viewChanged = [this] { refresh(); };
         choose.onClick = [this] { if (openPresets) openPresets(); };
         previous.onClick = [this] { applyPreset (-1); };
         next.onClick = [this] { applyPreset (1); };
         random.onClick = [this] { applyPreset (1 + ctx.proc.random().nextInt (pat::kPresets - 1)); };
         random.setTooltip ("Random pattern");
+        previous.setTooltip ("Previous pattern");
+        next.setTooltip ("Next pattern");
         gridLeft.onClick = [this] { shift (-1); };
         gridRight.onClick = [this] { shift (1); };
         shiftMode.onClick = [this] { shiftBySlice = ! shiftBySlice; showShiftMode(); };
@@ -725,11 +827,16 @@ struct SequenceView : juce::Component
         twice.isEnabledNow = [this] { return ctx.view.pattern.bars < 8; };
         half.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::setBars (p, p.pattern.bars / 2); }); };
         twice.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::setBars (p, p.pattern.bars * 2); }); };
+        half.setTooltip ("Half as many bars");
+        twice.setTooltip ("Twice as many bars");
         lock.isOn = [this] { return ctx.view.pattern.lengthLocked; };
         lock.onClick = [this] { ctx.edit ([] (cs::Project& p) { p.pattern.lengthLocked = ! p.pattern.lengthLocked; }); };
+        lock.setTooltip ("Lock the length: Randomize keeps the number of bars");
+        gridSettings.isOn = [this] { return showGrid; };
+        gridSettings.onClick = [this] { showGrid = ! showGrid; resized(); repaint(); };
+        gridSettings.setTooltip ("Show or hide the grid settings");
         rndClear.onClick = [this] { if (openRndClear) openRndClear(); };
 
-        swing.name = "Swing";
         swing.def = 0.f;
         swing.get = [this] { return ctx.view.pattern.swing; };
         swing.show = [] (float v) { return juce::String (juce::roundToInt (v * 100.f)) + "%"; };
@@ -746,6 +853,7 @@ struct SequenceView : juce::Component
             const int d = 4 << juce::roundToInt (v * 3.f);
             if (d != ctx.view.pattern.division) ctx.edit ([d] (cs::Project& p) { pat::changeDivision (p, d); });
         };
+        division.setTooltip ("Grid step");
 
         beats.def = 3.f / 15.f;
         beats.steps = 15;
@@ -767,9 +875,11 @@ struct SequenceView : juce::Component
             const int u = 1 << juce::roundToInt (v * 4.f);
             if (u != ctx.view.pattern.beatUnit) ctx.edit ([u] (cs::Project& p) { pat::setTimeSignature (p, p.pattern.beatsPerBar, u); });
         };
+        beats.setTooltip ("Beats in a bar");
+        unit.setTooltip ("Beat unit");
 
         for (auto* comp : std::initializer_list<juce::Component*> { &choose, &previous, &next, &random, &swing, &gridLeft, &shiftMode, &gridRight,
-                 &half, &twice, &division, &beats, &unit, &lock, &rndClear, &grid })
+                 &half, &twice, &division, &beats, &unit, &lock, &gridSettings, &rndClear, &grid })
             addAndMakeVisible (comp);
         addChildComponent (bar);
     }
@@ -799,40 +909,72 @@ struct SequenceView : juce::Component
 
     void refresh()
     {
-        choose.label = ctx.view.pattern.preset < 0 ? juce::String ("Choose...") : pat::presetName (ctx.view.pattern.preset);
+        choose.label = ctx.view.pattern.preset < 0 ? juce::String::fromUTF8 ("Choose\xe2\x80\xa6") : pat::presetName (ctx.view.pattern.preset);
         bar.refresh();
-        if (const auto* c = bar.cell())
+        if (bar.cell() != nullptr)
         {
+            // under the selected cell, clear of the text on either side
             const auto r = grid.cellBounds (ctx.selectedCell);
-            const int w = 10 * 65 + 5;
-            bar.setTopLeftPosition (juce::jlimit (8, juce::jmax (8, getWidth() - w - 8), grid.getX() + (int) r.getCentreX() - w / 2), grid.getBottom() + 7);
-            juce::ignoreUnused (c);
+            const int w = CellBar::kBarWidth;
+            bar.setTopLeftPosition (juce::jlimit (228, juce::jmax (228, 1128 - w), grid.getX() + (int) r.getCentreX() - w / 2), grid.getBottom() + 15);
         }
         repaint();
         for (auto* child : getChildren()) child->repaint();
     }
 
-    juce::Rectangle<float> viewBar() const { return { (float) grid.getX(), (float) grid.getBottom() + 1.f, (float) grid.getWidth(), 4.f }; }
+    // The transport only shows in the status line.
+    void tick()
+    {
+        grid.tick();
+        if (const bool running = ctx.proc.isRunning(); running != shownRunning) { shownRunning = running; repaint (statusArea()); }
+    }
+    juce::Rectangle<int> statusArea() const { return { 1130, 159, 134, 18 }; }
+
+    juce::Rectangle<float> viewBar() const { return { (float) grid.getX(), (float) grid.getBottom() + 4.f, (float) grid.getWidth(), 3.f }; }
 
     void paint (juce::Graphics& g) override
     {
-        box (g, getLocalBounds(), col::panel);
-        if (grid.zoomed())
+        g.fillAll (col::lower);
+        g.setColour (col::line);
+        g.fillRect (0, 0, getWidth(), 1);
+
+        // the view bar under the lane
+        const auto b = viewBar();
+        const double total = ctx.view.pattern.totalSteps();
+        g.setColour (col::track);
+        g.fillRoundedRectangle (b, 1.5f);
+        g.setColour (col::thumb);
+        g.fillRoundedRectangle ({ b.getX() + b.getWidth() * (float) (grid.firstStep() / total), b.getY(),
+                                  juce::jmax (4.f, b.getWidth() * (float) (grid.shownSteps() / total)), b.getHeight() }, 1.5f);
+
+        if (showGrid)
         {
-            const auto b = viewBar();
-            const double total = ctx.view.pattern.totalSteps();
-            g.setColour (col::line);
-            g.fillRect (b);
-            g.setColour (col::accent);
-            g.fillRect (b.getX() + b.getWidth() * (float) (grid.firstStep() / total), b.getY(),
-                        juce::jmax (4.f, b.getWidth() * (float) (grid.shownSteps() / total)), b.getHeight());
+            drawLabel (g, "Swing", { 494, 12, 44, 28 }, col::dim, 10.f, juce::Justification::centredRight);
+            drawLabel (g, juce::String (ctx.view.pattern.bars) + (ctx.view.pattern.bars == 1 ? " bar" : " bars"),
+                       { 784, 12, 50, 28 }, col::dim, 10.f);
+            drawLabel (g, "/", { 930, 12, 16, 28 }, col::dim, 11.f, juce::Justification::centred);
         }
-        drawText (g, "/", { beats.getRight(), 10, unit.getX() - beats.getRight(), 26 }, col::dim, 14.f);
-        drawText (g, juce::String (ctx.view.pattern.bars) + (ctx.view.pattern.bars == 1 ? " bar" : " bars"),
-                  { half.getX() - 66, 10, 60, 26 }, col::dim, 12.f, juce::Justification::centredRight);
-        if (bar.cell() == nullptr)
-            drawText (g, "double-click: cut on the grid / add    right-click: lock    drag: move    ctrl-drag: all cells    Delete: remove    wheel: zoom    shift-wheel: scroll",
-                      { 8, getHeight() - 32, getWidth() - 16, 24 }, col::dim, 11.f);
+
+        // what the selected cell is, or how to use the lane
+        const auto* c = bar.cell();
+        const auto ref = c != nullptr ? pat::refOf (ctx.view, *c) : cs::SliceRef {};
+        const auto dot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+        juce::String title ("SEQUENCE"), hint ("Double-click: cut on the grid or add" + dot + "right-click: lock" + dot
+                                               + "ctrl-drag: every cell" + dot + "wheel: zoom" + dot + "shift-wheel: scroll");
+        if (c != nullptr)
+        {
+            title = pat::refExists (ctx.view, ref) ? "SLICE " + juce::String (ref.slice + 1) + (ctx.view.loadedCount() > 1 ? dot + "LOOP " + juce::String (ref.loop + 1) : juce::String())
+                                                   : juce::String (c->locked ? "LOCKED GAP" : "EMPTY");
+            hint = "Selected" + dot + "drag to move" + dot + "right-click to lock";
+        }
+        drawLabel (g, title, { 16, 157, 400, 14 }, col::accent, 9.f, juce::Justification::centredLeft, Weight::semibold, 0.1f);
+        drawLabel (g, hint, { 16, 174, c != nullptr ? 210 : 1100, 14 }, col::dim, 9.f);
+
+        const auto status = statusArea();
+        g.setColour (shownRunning ? col::accent : col::faint);
+        g.fillEllipse (juce::Rectangle<float> (5.f, 5.f).withCentre ({ (float) status.getX() + 17.f, (float) status.getCentreY() }));
+        drawLabel (g, shownRunning ? "PLAYING" : "STOPPED", status.withTrimmedLeft (25), shownRunning ? col::accent : col::faint,
+                   9.f, juce::Justification::centredLeft, Weight::semibold, 0.1f);
     }
 
     // dragging the bar under the lane moves the view
@@ -842,33 +984,37 @@ struct SequenceView : juce::Component
         const double total = ctx.view.pattern.totalSteps(), span = grid.shownSteps();
         grid.setView ((double) ((x - b.getX()) / b.getWidth()) * total - span * 0.5, span);
     }
-    void mouseDown (const juce::MouseEvent& e) override { draggingView = grid.zoomed() && viewBar().expanded (0.f, 4.f).contains (e.position); if (draggingView) showAround (e.position.x); }
+    void mouseDown (const juce::MouseEvent& e) override { draggingView = grid.zoomed() && viewBar().expanded (0.f, 5.f).contains (e.position); if (draggingView) showAround (e.position.x); }
     void mouseDrag (const juce::MouseEvent& e) override { if (draggingView) showAround (e.position.x); }
     bool draggingView = false;
 
+    // As the design, relative to the panel's top at y 520.
     void resized() override
     {
-        choose.setBounds (8, 10, 150, 26);
-        previous.setBounds (160, 10, 26, 26);
-        next.setBounds (188, 10, 26, 26);
-        random.setBounds (220, 10, 30, 26);
+        const int y = 12, h = 28;
+        choose.setBounds (16, y, 132, h);
+        previous.setBounds (148, y, 25, h);
+        next.setBounds (173, y, 25, h);
+        random.setBounds (204, y, 30, h);
 
-        int x = getWidth() - 8;
-        auto right = [&] (juce::Component& c, int w, int gap = 6) { x -= w; c.setBounds (x, 10, w, 26); x -= gap; };
-        right (rndClear, 110, 14);
-        right (lock, 70);
-        right (unit, 34, 14);
-        right (beats, 34, 12);
-        right (division, 56, 12);
-        right (twice, 30, 2);
-        right (half, 30, 72);
-        right (gridRight, 26, 1);
-        right (shiftMode, 46, 1);
-        right (gridLeft, 26, 12);
-        right (swing, 100);
+        swing.setBounds (542, y, 44, h);
+        gridLeft.setBounds (599, y, 28, h);
+        shiftMode.setBounds (626, y, 48, h);
+        gridRight.setBounds (673, y, 28, h);
+        half.setBounds (714, y, 31, h);
+        twice.setBounds (745, y, 31, h);
+        division.setBounds (837, y, 50, h);
+        beats.setBounds (900, y, 30, h);
+        unit.setBounds (946, y, 30, h);
+        lock.setBounds (986, y, 30, h);
+        gridSettings.setBounds (1020, y, 30, h);
+        rndClear.setBounds (1061, y, 203, h);
+        for (auto* comp : std::initializer_list<juce::Component*> { &swing, &gridLeft, &shiftMode, &gridRight, &half, &twice, &division, &beats, &unit, &lock })
+            comp->setVisible (showGrid);
 
-        grid.setBounds (8, 46, getWidth() - 16, getHeight() - 46 - 40);
-        bar.setSize (10 * 65 + 5, 30);
+        grid.setBounds (16, 52, getWidth() - 32, 86);
+        bar.setSize (CellBar::kBarWidth, 31);
+        refresh();
     }
 };
 }

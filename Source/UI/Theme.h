@@ -1,24 +1,106 @@
 #pragma once
 
-// Colours, drawing helpers and the small widgets every view uses.
+// Colours, fonts, icons and the small widgets every view uses. Colours and sizes follow the
+// design file, design/screens/main-screen.pdf.
 #include "../PluginProcessor.h"
+#include "Icons.h"
+#include <ChopShopFonts.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <map>
 
 namespace ui
 {
 constexpr int kWidth = 1280, kHeight = 760;
-constexpr int kPanelTop = 462, kBarTop = 722;   // lower panel and bottom bar
+constexpr int kStageTop = 100;                 // the circles start below the top bar
+constexpr int kPanelTop = 520;                 // the lower panel on the Sequence tab
+constexpr int kTallPanelTop = 462;             // ... on the Keyboard and Effects tabs and in loop settings
+constexpr int kBarTop = 716;                   // the footer
 
 namespace col
 {
-inline const juce::Colour space   { 0xff0a0210 };
-inline const juce::Colour panel   { 0xff17162a };
+inline const juce::Colour space   { 0xff0a0612 };   // background
+inline const juce::Colour panel   { 0xff17162a };   // buttons, boxes, popovers
 inline const juce::Colour raised  { 0xff23213a };
-inline const juce::Colour line    { 0xff3f3c66 };
+inline const juce::Colour line    { 0xff3f3c66 };   // borders
 inline const juce::Colour accent  { 0xffa6a9ff };
 inline const juce::Colour text    { 0xffe9e9f7 };
-inline const juce::Colour dim     { 0xff8582a8 };
+inline const juce::Colour soft    { 0xffb4b1ce };   // text on buttons and values
+inline const juce::Colour dim     { 0xff8582a8 };   // labels
+inline const juce::Colour faint   { 0xff605d80 };
 inline const juce::Colour warn    { 0xffff6fb5 };
+inline const juce::Colour lower   { 0xff111021 };   // lower panel
+inline const juce::Colour footer  { 0xff0d0c1c };
+inline const juce::Colour lane    { 0xff0d0b1a };   // sequence lane
+inline const juce::Colour step    { 0xff252238 };   // lane step lines
+inline const juce::Colour beat    { 0xff403c62 };   // lane beat lines
+inline const juce::Colour label   { 0xff676383 };   // lane bar.beat numbers
+inline const juce::Colour tag     { 0xffd4d0ef };
+inline const juce::Colour chosen  { 0xff282344 };   // selected cell
+inline const juce::Colour on      { 0xff34305a };   // a button that is on
+inline const juce::Colour bar     { 0xff1e1b33 };   // the selected cell's bar
+inline const juce::Colour barEdge { 0xff4d476f };
+inline const juce::Colour ring    { 0xff7773a5 };   // Pitch and Out dials
+inline const juce::Colour dot     { 0xff8c85b5 };   // every slice in a circle
+inline const juce::Colour play    { 0xff2a2753 };   // the transport button
+inline const juce::Colour track   { 0xff242039 };   // view bars
+inline const juce::Colour thumb   { 0xff67628e };
+}
+
+//==============================================================================
+// Inter, built into the binary (SIL Open Font License, Resources/fonts/OFL.txt).
+enum class Weight { regular = 0, medium, semibold, bold };
+
+inline juce::Typeface::Ptr typeface (Weight w)
+{
+    static const juce::Typeface::Ptr faces[] {
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterRegular_ttf, ChopShopFonts::InterRegular_ttfSize),
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterMedium_ttf, ChopShopFonts::InterMedium_ttfSize),
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterSemiBold_ttf, ChopShopFonts::InterSemiBold_ttfSize),
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterBold_ttf, ChopShopFonts::InterBold_ttfSize) };
+    return faces[(int) w];
+}
+
+// Design sizes are point sizes; `tracking` spreads capitals as in the design's small labels.
+inline juce::Font pt (float size, Weight w = Weight::regular, float tracking = 0.f)
+{
+    return juce::Font (juce::FontOptions (typeface (w)).withPointHeight (size).withKerningFactor (tracking));
+}
+
+inline void drawLabel (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, juce::Colour c, float size,
+                       juce::Justification j = juce::Justification::centredLeft, Weight w = Weight::regular, float tracking = 0.f)
+{
+    g.setColour (c);
+    g.setFont (pt (size, w, tracking));
+    g.drawText (s, r, j, true);
+}
+
+// An icon from Icons.h, fitted into `r` and filled with `c`.
+inline void drawIcon (juce::Graphics& g, const icons::Icon& icon, juce::Rectangle<float> r, juce::Colour c)
+{
+    static std::map<const char*, juce::Path> parsed;
+    auto& p = parsed[icon.d];
+    if (p.isEmpty()) p = juce::Drawable::parseSVGPath (icon.d);
+    const float scale = juce::jmin (r.getWidth() / icon.w, r.getHeight() / icon.h);
+    const auto at = r.getCentre() - juce::Point<float> (icon.w, icon.h) * (scale * 0.5f);
+    g.setColour (c);
+    g.fillPath (p, juce::AffineTransform::scale (scale).translated (at));
+}
+// Same, at the icon's own size (as drawn in the design) centred on `centre`.
+inline void drawIconAt (juce::Graphics& g, const icons::Icon& icon, juce::Point<float> centre, juce::Colour c, float scale = 1.f)
+{
+    drawIcon (g, icon, juce::Rectangle<float> (icon.w * scale, icon.h * scale).withCentre (centre), c);
+}
+
+// A rounded box with a 1 px border, as the design's buttons and fields.
+inline void rbox (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fill, juce::Colour edge = col::line, float radius = 4.f)
+{
+    g.setColour (fill);
+    g.fillRoundedRectangle (r, radius);
+    if (! edge.isTransparent())
+    {
+        g.setColour (edge);
+        g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.f);
+    }
 }
 
 // cyan -> blue -> magenta along a loop; each loop slot starts at a different point
@@ -29,9 +111,10 @@ inline juce::Colour sliceColour (int loop, float position)
     return x < 0.5f ? a.interpolatedWith (b, x * 2.f) : b.interpolatedWith (c, x * 2.f - 1.f);
 }
 
+// `size` is the line height, as the views written before the 1.0 design use it.
 inline juce::Font font (float size, bool bold = false)
 {
-    return juce::Font (juce::FontOptions (size, bold ? juce::Font::bold : juce::Font::plain));
+    return juce::Font (juce::FontOptions (typeface (bold ? Weight::semibold : Weight::regular)).withHeight (size));
 }
 
 inline void drawText (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, juce::Colour c,
@@ -83,13 +166,14 @@ struct LookAndFeel : juce::LookAndFeel_V4
 {
     LookAndFeel()
     {
+        setDefaultSansSerifTypeface (typeface (Weight::regular));
         setColour (juce::ComboBox::backgroundColourId, col::raised);
         setColour (juce::ComboBox::outlineColourId, col::line);
         setColour (juce::ComboBox::textColourId, col::text);
         setColour (juce::ComboBox::arrowColourId, col::accent);
         setColour (juce::PopupMenu::backgroundColourId, col::panel);
         setColour (juce::PopupMenu::textColourId, col::text);
-        setColour (juce::PopupMenu::highlightedBackgroundColourId, col::line);
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, col::chosen);
         setColour (juce::TextEditor::backgroundColourId, col::raised);
         setColour (juce::TextEditor::outlineColourId, col::line);
         setColour (juce::TextEditor::focusedOutlineColourId, col::accent);
@@ -103,14 +187,25 @@ struct LookAndFeel : juce::LookAndFeel_V4
 };
 
 //==============================================================================
-// Flat rectangular button; `isOn` makes it show as selected.
+// Rounded button as in the design: dark fill, thin border, an optional icon in the accent colour
+// before or after the label. `isOn` makes it show as selected.
 struct Btn : juce::Component, juce::SettableTooltipClient
 {
+    enum class Look { box, flat, bare };   // bare: icon or text only, no box even when on
+
     juce::String label;
     std::function<void()> onClick;
     std::function<bool()> isOn, isEnabledNow;
     std::function<void (juce::Graphics&, juce::Rectangle<float>, juce::Colour)> icon;   // instead of the label
-    float textSize = 13.f;
+    const icons::Icon* glyph = nullptr;   // design icon: alone, or beside the label
+    bool glyphAfter = false;              // the icon after the label, at the right edge
+    float glyphScale = 1.f;
+    float textSize = 13.f;                // line height, for views older than the 1.0 design
+    float points = 0.f;                   // > 0: design text size in points, set with `text`
+    int padLeft = 10, padRight = 10, gap = 8;   // with an icon beside the label
+    juce::Colour ink = col::text;
+    Look look = Look::box;
+    juce::Justification align = juce::Justification::centred;
 
     Btn() = default;
     Btn (juce::String l, std::function<void()> click) : label (std::move (l)), onClick (std::move (click)) {}
@@ -119,12 +214,36 @@ struct Btn : juce::Component, juce::SettableTooltipClient
     {
         const bool on = isOn && isOn();
         const bool usable = ! isEnabledNow || isEnabledNow();
-        box (g, getLocalBounds(), on ? col::line : (isMouseOver() && usable ? col::raised.brighter (0.08f) : col::raised),
-             on ? col::accent : col::line);
-        const auto ink = usable ? (on ? juce::Colours::white : col::text) : col::dim;
-        if (icon) icon (g, getLocalBounds().toFloat().withSizeKeepingCentre (14.f, 14.f), ink);
-        else drawText (g, label, getLocalBounds().reduced (3, 0), ink, textSize);
+        const bool over = isMouseOver() && usable;
+        auto r = getLocalBounds().toFloat();
+        if (look == Look::box)
+            rbox (g, r, on ? col::on : (over ? col::panel.brighter (0.12f) : col::panel), on ? col::accent : (over ? col::line.brighter (0.3f) : col::line));
+        else if (look == Look::flat && (on || over))
+            rbox (g, r, on ? col::on : col::panel.brighter (0.08f), juce::Colours::transparentBlack);
+
+        const auto textColour = usable ? (on && look != Look::bare ? juce::Colours::white : ink) : col::faint;
+        const auto iconColour = usable ? (on && look == Look::bare ? col::text : col::accent) : col::faint;
+        if (icon) { icon (g, r.withSizeKeepingCentre (14.f, 14.f), textColour); return; }
+
+        auto inner = getLocalBounds().withTrimmedLeft (padLeft).withTrimmedRight (padRight);
+        if (glyph != nullptr && label.isEmpty())
+        {
+            drawIconAt (g, *glyph, r.getCentre(), iconColour, glyphScale);
+            return;
+        }
+        if (glyph != nullptr)
+        {
+            const float w = glyph->w * glyphScale;
+            const auto slot = glyphAfter ? inner.removeFromRight ((int) std::ceil (w)) : inner.removeFromLeft ((int) std::ceil (w));
+            drawIconAt (g, *glyph, slot.toFloat().getCentre(), iconColour, glyphScale);
+            if (! glyphAfter) inner.removeFromLeft (gap);
+        }
+        if (points > 0.f) drawLabel (g, label, glyph != nullptr || align != juce::Justification::centred ? inner : getLocalBounds().reduced (3, 0),
+                                     textColour, points, glyph != nullptr ? juce::Justification::centredLeft : align);
+        else drawText (g, label, getLocalBounds().reduced (3, 0), textColour, textSize);
     }
+    // Design text: size in points and colour.
+    Btn& text (float size, juce::Colour c = col::text) { points = size; ink = c; return *this; }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override  { repaint(); }
     void mouseUp (const juce::MouseEvent& e) override
@@ -143,19 +262,25 @@ struct Btn : juce::Component, juce::SettableTooltipClient
 // The value is normalised 0..1; the owner maps it.
 struct Drag : juce::Component, juce::SettableTooltipClient
 {
-    enum class Style { knob, box, bar };
+    // knob: the older small knob. macro: the design's disc with an arc, an icon, name and value.
+    // dial: the design's small ring with an icon (Pitch, Out), name and a line under it.
+    enum class Style { knob, box, bar, macro, dial };
 
     Style style = Style::box;
     juce::String name;
     std::function<float()> get;
     std::function<void (float, const juce::ModifierKeys&)> set;
     std::function<juce::String (float)> show;
+    std::function<juce::String()> sub;   // dial: the line under the name; the value shows while held
     std::function<void()> begin, end;
+    const icons::Icon* glyph = nullptr;  // macro and dial
     float def = 0.5f;
     float pixels = 160.f;             // drag distance for the full range
     int steps = 0;                    // > 0: the value has steps + 1 positions; the wheel moves one per notch
     bool hoverValue = false;          // knob: the value replaces the name while hovered or dragged
-    bool centred = false;             // knob: the arc grows from the middle
+    bool centred = false;             // knob, macro: the arc grows from the middle
+    bool frame = true;                // box: the border
+    float points = 11.f;              // box: text size
     bool over = false, held = false;
 
     void paint (juce::Graphics& g) override
@@ -163,6 +288,37 @@ struct Drag : juce::Component, juce::SettableTooltipClient
         const float v = get ? juce::jlimit (0.f, 1.f, get()) : 0.f;
         const auto value = show ? show (v) : juce::String (juce::roundToInt (v * 100.f));
         auto r = getLocalBounds();
+
+        if (style == Style::macro)
+        {
+            const auto c = juce::Point<float> ((float) getWidth() * 0.5f, 20.f);
+            constexpr float a0 = -2.36f, a1 = 2.36f;
+            g.setColour (col::panel);
+            g.fillEllipse (juce::Rectangle<float> (36.f, 36.f).withCentre (c));
+            g.setColour (over || held ? col::line.brighter (0.3f) : col::line);
+            g.drawEllipse (juce::Rectangle<float> (38.f, 38.f).withCentre (c), 2.f);
+            const float origin = centred ? 0.f : a0, tip = a0 + (a1 - a0) * v;
+            juce::Path arc;
+            arc.addCentredArc (c.x, c.y, 19.f, 19.f, 0.f, juce::jmin (origin, tip), juce::jmax (origin, tip), true);
+            g.setColour (col::accent);
+            g.strokePath (arc, juce::PathStrokeType (2.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            if (glyph != nullptr) drawIconAt (g, *glyph, c, col::accent);
+            drawLabel (g, name, { 0, 47, getWidth(), 14 }, col::soft, 9.f, juce::Justification::centred, Weight::medium);
+            drawLabel (g, value, { 0, 70, getWidth(), 14 }, col::dim, 9.f, juce::Justification::centred);
+            return;
+        }
+        if (style == Style::dial)
+        {
+            const auto c = juce::Point<float> ((float) getWidth() * 0.5f, 17.f);
+            g.setColour (col::panel);
+            g.fillEllipse (juce::Rectangle<float> (30.f, 30.f).withCentre (c));
+            g.setColour (over || held ? col::accent : col::ring);
+            g.drawEllipse (juce::Rectangle<float> (32.f, 32.f).withCentre (c), 2.f);
+            if (glyph != nullptr) drawIconAt (g, *glyph, c, col::accent);
+            drawLabel (g, name, { 0, 36, getWidth(), 14 }, col::text, 10.f, juce::Justification::centred, Weight::medium);
+            drawLabel (g, held || ! sub ? value : sub(), { 0, 49, getWidth(), 14 }, col::dim, 9.f, juce::Justification::centred);
+            return;
+        }
 
         if (style == Style::knob)
         {
@@ -186,14 +342,18 @@ struct Drag : juce::Component, juce::SettableTooltipClient
             return;
         }
 
-        box (g, r, col::raised);
+        rbox (g, r.toFloat(), over || held ? col::panel.brighter (frame ? 0.f : 0.12f) : col::panel,
+              ! frame ? juce::Colours::transparentBlack : over || held ? col::line.brighter (0.3f) : col::line, frame ? 4.f : 3.f);
         if (style == Style::bar)
         {
             g.setColour (col::accent.withAlpha (0.85f));
-            g.fillRect (r.reduced (1).withWidth (juce::roundToInt ((float) (r.getWidth() - 2) * v)));
+            g.fillRoundedRectangle (r.reduced (1).withWidth (juce::roundToInt ((float) (r.getWidth() - 2) * v)).toFloat(), 3.f);
         }
-        drawText (g, name.isEmpty() ? value : name + "  " + value, r.reduced (3, 0),
-                  style == Style::bar && v > 0.55f ? col::space : col::text, 12.f);
+        if (style == Style::box)
+            drawLabel (g, name.isEmpty() ? value : name + "  " + value, r.reduced (3, 0), col::soft, points, juce::Justification::centred);
+        else
+            drawText (g, name.isEmpty() ? value : name + "  " + value, r.reduced (3, 0),
+                      v > 0.55f ? col::space : col::text, 12.f);
     }
 
     void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
