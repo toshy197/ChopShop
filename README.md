@@ -163,7 +163,7 @@ These choices are not documented anywhere else and may differ from what you expe
 - A tempo control in the editor. The plugin follows the host tempo; the Standalone runs at the *Internal BPM* parameter, 130 by default.
 - AU, CLAP, an installer, macOS and Linux.
 
-## Verification status (2026-12-01, v0.8.1)
+## Verification status (2026-12-01, v0.8.2)
 
 | Check | Result |
 |---|---|
@@ -173,7 +173,7 @@ These choices are not documented anywhere else and may differ from what you expe
 | CPU (development machine, 44.1 kHz) | Full effects rack: about 10 % of one core. Stopped, default effects: 0.06 %. Playing with nothing sent to the buses: 0.1 %. |
 
 Not checked yet:
-- How it sounds by ear.
+- How it sounds by ear, including cutting cells by double-click in a DAW.
 - Slicing and key detection on a wide range of real loops.
 - Dragging a file out to every DAW.
 - File and folder choosers and dropping files from Explorer.
