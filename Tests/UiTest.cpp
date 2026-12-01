@@ -611,6 +611,104 @@ int main (int argc, char** argv)
         CHECK (again != nullptr, "editor reopens");
     }
 
+    // The state of the design file's main frame, to lay the two side by side: one loop "Complex"
+    // of 219 slices at 130 BPM in E minor, playing at 128 BPM, two bars of 1/16, slice 122 selected
+    // with bus 1, gate 78 % and short fades, the pointer on the circle.
+    {
+        const auto complex = temp.getChildFile ("Complex.wav");
+        {
+            // 219 hits that ring on until the next one, so every slice fills its cell like a real loop
+            constexpr int hits = 219;
+            const int len = (int) (8 * 240.0 / 130.0 * kSr), spacing = len / hits;
+            juce::AudioBuffer<float> audio (2, len);
+            juce::Random rng (11);
+            for (int i = 0; i < len; ++i)
+            {
+                const int h = i / spacing, at = i % spacing;
+                const double env = 0.12 + 0.88 * std::exp (-at / (0.02 * kSr));
+                const double f = 90.0 * (1.0 + (h * 7) % 13);
+                const float v = (float) (env * (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * f * at / kSr)
+                                                + 0.35 * (rng.nextFloat() * 2.f - 1.f)));
+                audio.setSample (0, i, v);
+                audio.setSample (1, i, v);
+            }
+            writeWav (complex, audio, kSr);
+        }
+        ChopShopProcessor proc (temp.getChildFile ("settings2"));
+        proc.setPlayConfigDetails (0, 2, kSr, 256);
+        proc.prepareToPlay (kSr, 256);
+        std::unique_ptr<ChopShopEditor> editor (dynamic_cast<ChopShopEditor*> (proc.createEditor()));
+        CHECK (editor != nullptr, "editor for the design's state");
+        if (editor != nullptr)
+        {
+            auto& root = *editor->root;
+            proc.loadLoop (complex);
+            root.ctx.sync();
+            const auto found = (int) root.ctx.view.loops[0].starts.size();
+            std::printf ("design state: %d slices\n", found);
+            CHECK (found > 150, "the design's loop is sliced finely");
+
+            root.ctx.edit ([] (cs::Project& p)
+            {
+                auto& l = p.loops[0];
+                l.tempo = 130.0;
+                l.key = 4;   // E minor
+                l.keyMajor = false;
+                auto& pat = p.pattern;
+                pat = {};
+                pat.bars = 2;
+                pat.division = 16;
+                const int slice[] { 59, 92, 29, 143, 187, 206, 122, 13, 59, 92, 29, 143, 187, 206 };
+                const int length[] { 2, 2, 4, 2, 2, 2, 4, 2, 2, 2, 2, 2, 2, 2 };
+                int step = 0;
+                for (size_t i = 0; i < std::size (slice); ++i)
+                {
+                    cs::Cell c;
+                    c.start = step;
+                    c.length = length[i];
+                    step += length[i];
+                    const cs::SliceRef ref { 0, juce::jmin (slice[i], (int) l.starts.size()) - 1 };
+                    const auto it = std::find (pat.pids.begin(), pat.pids.end(), ref);
+                    c.pid = (int) (it - pat.pids.begin());
+                    if (it == pat.pids.end()) pat.pids.push_back (ref);
+                    pat.cells.push_back (c);
+                }
+                pat.cells[0].bus1 = true;
+                pat.cells[4].bus2 = true;
+                pat.cells[9].repeats = 2;
+                auto& chosen = pat.cells[6];
+                chosen.bus1 = true;
+                chosen.gate = 0.78f;
+                chosen.fadeIn = chosen.fadeOut = 0.1f;
+            });
+            CHECK (root.ctx.view.pattern.cells.size() == 14 && root.ctx.view.pattern.totalSteps() == 32, "the design's pattern");
+
+            root.ctx.setParam (ids::gate, 0.75f);
+            root.ctx.setParam (ids::nudge, 0.12f);
+            root.ctx.setParam (ids::chance, 1.f);
+            root.ctx.setParam (ids::tight, 0.5f);
+            root.ctx.setParam (ids::rndPitch, 0.f);
+            root.ctx.setParam (ids::gain, (-1.f + 48.f) / 60.f);    // -1.0 dB
+            root.ctx.setParam (ids::bpm, (128.f - 40.f) / 200.f);   // 128 BPM
+            root.ctx.setParam (ids::play, 1.f);
+            root.ctx.selectedCell = 6;
+            root.ctx.sync();
+
+            // half a step in, while the first slice still sounds (the design's playhead is one step further)
+            juce::AudioBuffer<float> buffer (2, 256);
+            juce::MidiBuffer midi;
+            for (int i = 0; i < 12; ++i)
+            {
+                buffer.clear();
+                proc.processBlock (buffer, midi);
+            }
+            CHECK (proc.isRunning(), "the design's state plays");
+            root.tick();
+            root.orbs.mouseMove (mouse (root.orbs, { 350.f, 30.f }, { 350.f, 30.f }, {}));
+            snapshot (*editor, "16_design_state");
+        }
+    }
+
     temp.deleteRecursively();
     return testResult();
 }
