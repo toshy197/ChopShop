@@ -33,6 +33,8 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
     float downValue = 0.f;
     float shownHead = -1.f, shownGate = 1.f;   // playhead and Gate macro, as last drawn
     float splitX = -1.f;                      // where Alt-click would cut, -1 when it would not
+    double viewFirst = 0.0, viewSpan = 0.0;   // steps in view; 0 = the whole pattern
+    std::function<void()> viewChanged;
 
     explicit CellGrid (Context& c) : ctx (c)
     {
@@ -92,16 +94,49 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
     void repaintHead (float head)
     {
         if (head >= 0.f)
-            repaint ((int) std::floor (head * stepWidth()) - 2, 0, 6, getHeight());
+            repaint ((int) std::floor (xOfStep (head)) - 2, 0, 6, getHeight());
     }
 
     const cs::Pattern& pattern() const { return ctx.view.pattern; }
-    float stepWidth() const            { return (float) getWidth() / (float) pattern().totalSteps(); }
-    int stepAt (float x) const         { return juce::jlimit (0, pattern().totalSteps() - 1, (int) (x / stepWidth())); }
+
+    // The part of the pattern in view. Wheel zooms around the pointer, Shift-wheel or sideways
+    // scrolls; SequenceView draws a bar under the lane that shows and moves the view.
+    double shownSteps() const { const double total = pattern().totalSteps(); return viewSpan > 0.0 ? juce::jmin (viewSpan, total) : total; }
+    double firstStep() const  { return juce::jlimit (0.0, juce::jmax (0.0, pattern().totalSteps() - shownSteps()), viewFirst); }
+    bool zoomed() const       { return shownSteps() < pattern().totalSteps(); }
+    float stepWidth() const   { return (float) (getWidth() / shownSteps()); }
+    float xOfStep (double step) const { return (float) ((step - firstStep()) * stepWidth()); }
+    double stepPos (float x) const    { return firstStep() + x / stepWidth(); }
+    int stepAt (float x) const        { return juce::jlimit (0, pattern().totalSteps() - 1, (int) std::floor (stepPos (x))); }
     juce::Rectangle<float> cellBounds (int i) const
     {
         const auto& c = pattern().cells[(size_t) i];
-        return { (float) c.start * stepWidth(), 0.f, (float) c.length * stepWidth(), (float) getHeight() };
+        return { xOfStep (c.start), 0.f, (float) c.length * stepWidth(), (float) getHeight() };
+    }
+
+    void setView (double first, double span)
+    {
+        const double total = pattern().totalSteps();
+        span = juce::jlimit (juce::jmin (total, 4.0), total, span);   // at most four steps fill the lane
+        viewSpan = span >= total ? 0.0 : span;
+        viewFirst = juce::jlimit (0.0, total - span, first);
+        repaint();
+        if (viewChanged) viewChanged();
+    }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        const double span = shownSteps();
+        if (w.deltaX != 0.f || e.mods.isShiftDown())
+        {
+            const float delta = w.deltaX != 0.f ? w.deltaX : w.deltaY;
+            setView (firstStep() - (double) delta * span * 0.5, span);
+        }
+        else if (w.deltaY != 0.f)
+        {
+            const double at = stepPos (e.position.x);
+            const double next = span * (w.deltaY > 0.f ? 0.8 : 1.25);
+            setView (at - (at - firstStep()) / span * next, next);
+        }
     }
 
     // handle positions
@@ -156,11 +191,11 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         box (g, getLocalBounds(), col::space);
         const auto clip = g.getClipBounds().toFloat();
         const int beat = juce::jmax (1, p.division / juce::jmax (1, p.beatUnit));
-        const int lastStep = juce::jmin (p.totalSteps() - 1, (int) (clip.getRight() / w) + 1);
-        for (int s = juce::jmax (1, (int) (clip.getX() / w)); s <= lastStep; ++s)
+        const int lastStep = juce::jmin (p.totalSteps() - 1, (int) stepPos (clip.getRight()) + 1);
+        for (int s = juce::jmax (1, (int) stepPos (clip.getX())); s <= lastStep; ++s)
         {
             g.setColour (col::line.withAlpha (s % p.stepsPerBar() == 0 ? 1.f : s % beat == 0 ? 0.6f : 0.22f));
-            g.fillRect ((float) s * w, 0.f, 1.f, h);
+            g.fillRect (xOfStep (s), 0.f, 1.f, h);
         }
 
         for (int i = 0; i < (int) p.cells.size(); ++i)
@@ -251,11 +286,11 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         }
 
         if (hoverStep >= 0 && pat::cellAt (p, hoverStep) < 0)
-            drawText (g, "+", juce::Rectangle<float> ((float) hoverStep * w, 0.f, w, h).toNearestInt(), col::dim, 24.f);
+            drawText (g, "+", juce::Rectangle<float> (xOfStep (hoverStep), 0.f, w, h).toNearestInt(), col::dim, 24.f);
         if (dropStep >= 0)
         {
             const int i = pat::cellAt (p, dropStep);
-            const auto r = i >= 0 ? cellBounds (i) : juce::Rectangle<float> ((float) dropStep * w, 0.f, w, h);
+            const auto r = i >= 0 ? cellBounds (i) : juce::Rectangle<float> (xOfStep (dropStep), 0.f, w, h);
             g.setColour (col::accent);
             g.drawRect (r, 2.f);
         }
@@ -263,7 +298,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         if (shownHead >= 0.f)
         {
             g.setColour (juce::Colours::white);
-            g.fillRect (shownHead * w, 0.f, 1.5f, h);
+            g.fillRect (xOfStep (shownHead), 0.f, 1.5f, h);
         }
         if (splitX >= 0.f)
         {
@@ -340,7 +375,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         const float x = juce::jlimit (0.f, 1.f, (e.position.x - r.getX()) / juce::jmax (1.f, r.getWidth()));
         const bool all = e.mods.isCommandDown();
         const int i = active;
-        const int step = juce::roundToInt (e.position.x / stepWidth());
+        const int step = juce::roundToInt (stepPos (e.position.x));
 
         switch (zone)
         {
@@ -726,6 +761,7 @@ struct SequenceView : juce::Component
 
     explicit SequenceView (Context& c) : ctx (c), grid (c), bar (c)
     {
+        grid.viewChanged = [this] { refresh(); };
         choose.onClick = [this] { if (openPresets) openPresets(); };
         previous.onClick = [this] { applyPreset (-1); };
         next.onClick = [this] { applyPreset (1); };
@@ -819,23 +855,46 @@ struct SequenceView : juce::Component
         {
             const auto r = grid.cellBounds (ctx.selectedCell);
             const int w = 10 * 65 + 5;
-            bar.setTopLeftPosition (juce::jlimit (8, juce::jmax (8, getWidth() - w - 8), grid.getX() + (int) r.getCentreX() - w / 2), grid.getBottom() + 4);
+            bar.setTopLeftPosition (juce::jlimit (8, juce::jmax (8, getWidth() - w - 8), grid.getX() + (int) r.getCentreX() - w / 2), grid.getBottom() + 7);
             juce::ignoreUnused (c);
         }
         repaint();
         for (auto* child : getChildren()) child->repaint();
     }
 
+    juce::Rectangle<float> viewBar() const { return { (float) grid.getX(), (float) grid.getBottom() + 1.f, (float) grid.getWidth(), 4.f }; }
+
     void paint (juce::Graphics& g) override
     {
         box (g, getLocalBounds(), col::panel);
+        if (grid.zoomed())
+        {
+            const auto b = viewBar();
+            const double total = ctx.view.pattern.totalSteps();
+            g.setColour (col::line);
+            g.fillRect (b);
+            g.setColour (col::accent);
+            g.fillRect (b.getX() + b.getWidth() * (float) (grid.firstStep() / total), b.getY(),
+                        juce::jmax (4.f, b.getWidth() * (float) (grid.shownSteps() / total)), b.getHeight());
+        }
         drawText (g, "/", { beats.getRight(), 10, unit.getX() - beats.getRight(), 26 }, col::dim, 14.f);
         drawText (g, juce::String (ctx.view.pattern.bars) + (ctx.view.pattern.bars == 1 ? " bar" : " bars"),
                   { half.getX() - 66, 10, 60, 26 }, col::dim, 12.f, juce::Justification::centredRight);
         if (bar.cell() == nullptr)
-            drawText (g, "double-click: cut / add    right-click: lock    drag: move    ctrl-drag: all cells    Delete: remove the selected cell    alt-click: cut the slice there",
+            drawText (g, "double-click: cut / add    right-click: lock    drag: move    ctrl-drag: all cells    Delete: remove    alt-click: cut the slice    wheel: zoom    shift-wheel: scroll",
                       { 8, getHeight() - 32, getWidth() - 16, 24 }, col::dim, 11.f);
     }
+
+    // dragging the bar under the lane moves the view
+    void showAround (float x)
+    {
+        const auto b = viewBar();
+        const double total = ctx.view.pattern.totalSteps(), span = grid.shownSteps();
+        grid.setView ((double) ((x - b.getX()) / b.getWidth()) * total - span * 0.5, span);
+    }
+    void mouseDown (const juce::MouseEvent& e) override { draggingView = grid.zoomed() && viewBar().expanded (0.f, 4.f).contains (e.position); if (draggingView) showAround (e.position.x); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (draggingView) showAround (e.position.x); }
+    bool draggingView = false;
 
     void resized() override
     {

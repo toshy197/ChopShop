@@ -136,6 +136,23 @@ int main (int argc, char** argv)
             ordered = patterns::refOf (view, cells[(size_t) i]) == (SliceRef { 0, i });
         CHECK (ordered, "in order lays out the loop's slices");
         {
+            juce::MouseWheelDetails notch {};
+            notch.deltaY = 0.1f;
+            const auto at = grid.cellBounds (5).getCentre();
+            const double stepUnder = grid.stepPos (at.x);
+            for (int i = 0; i < 3; ++i) grid.mouseWheelMove (mouse (grid, at, at, {}), notch);
+            CHECK (grid.zoomed() && std::abs (grid.stepPos (at.x) - stepUnder) < 0.01, "wheel zooms the sequence around the pointer");
+            const double before = grid.firstStep();
+            grid.mouseWheelMove (mouse (grid, at, at, ModifierKeys::shiftModifier), notch);
+            CHECK (grid.firstStep() < before, "shift-wheel scrolls the sequence");
+            const auto r = grid.cellBounds (6);
+            click (grid, r.getCentre());
+            CHECK (root.ctx.selectedCell == 6, "clicks find the right cell while zoomed");
+            snapshot (*editor, "04c_sequence_zoom");
+            grid.setView (0.0, 1.0e9);
+            CHECK (! grid.zoomed(), "and back to the whole pattern");
+        }
+        {
             const auto r = grid.cellBounds (2);
             const auto alt = ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::altModifier);
             const auto slicesBefore = view.loops[0].starts.size(), cellsBefore = cells.size();
@@ -505,8 +522,8 @@ int main (int argc, char** argv)
         click (root.tabs[1]);
         CHECK (root.keyboard.isVisible(), "keyboard tab");
         auto& kb = root.keyboard;
-        const int c3 = kRootNote;
-        CHECK (kb.firstKey == c3, "keyboard opens on C3");
+        const int c3 = kRootNote;                         // the first key of the default map: C0 now
+        CHECK (kb.firstKey == 0 && view.keyMap[0].valid(), "keyboard opens on C0, where the slices start");
         drop (kb, ui::sliceDrag ({ 1, 2 }), kb.keyBounds (c3 + 13).getCentre().toInt());
         CHECK (view.keyMap[(size_t) (c3 + 13)] == (SliceRef { 1, 2 }), "drop a slice on a key");
         click (kb, kb.keyBounds (c3 + 40).getCentre(), ModifierKeys::rightButtonModifier);
@@ -522,6 +539,7 @@ int main (int argc, char** argv)
         CHECK (kb.firstKey == c3 + 12, "keyboard: an octave up");
         click (kb, { kb.bar().getX() + 2.f, kb.bar().getCentreY() });
         CHECK (kb.firstKey == 0, "keyboard: the bar jumps to the lowest octaves");
+        kb.setFirstKey (48);
         juce::MouseWheelDetails notch {};
         notch.deltaY = 0.1f;
         for (int i = 0; i < 12; ++i)

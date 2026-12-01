@@ -592,7 +592,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
                 pat.cells.push_back (c);
             }
             const auto keys = juce::StringArray::fromTokens (child.getProperty ("keys").toString(), ";", "");
-            const int first = keys.size() == 48 ? kRootNote : 0;   // before 0.8 the map held 48 keys from C3
+            const int first = keys.size() == 48 ? kLegacyFirstKey : 0;   // before 0.8 the map held 48 keys from C3
             for (int i = 0; i < keys.size() && first + i < kKeys; ++i)
                 p.keyMap[(size_t) (first + i)] = ref (keys[i]);
         }

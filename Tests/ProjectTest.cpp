@@ -36,8 +36,8 @@ static void testLoading()
     CHECK (sp.project.loops[0].loaded() && sp.project.loops[0].starts.size() == 8, "load: sliced");
     CHECK (std::abs (sp.project.loops[0].tempo - 120.0) < 0.01, "load: tempo detected");
     CHECK (! sp.project.pattern.cells.empty() && wellFormed (sp.project), "load: first loop makes a sequence");
-    CHECK (sp.project.keyMap[kRootNote] == (SliceRef { 0, 0 }) && sp.project.keyMap[kRootNote + 7] == (SliceRef { 0, 7 })
-           && ! sp.project.keyMap[kRootNote + 8].valid() && ! sp.project.keyMap[kRootNote - 1].valid(), "load: default keys from C3");
+    CHECK (kRootNote == 0 && sp.project.keyMap[0] == (SliceRef { 0, 0 }) && sp.project.keyMap[7] == (SliceRef { 0, 7 })
+           && ! sp.project.keyMap[8].valid(), "load: default keys from C0");
 
     SharedProject again;
     load (again, 0);
@@ -345,7 +345,7 @@ static void testSplitCell()
     patternTree.setProperty ("keys", old.joinIntoString (";"), nullptr);
     SharedProject loaded;
     loaded.fromValueTree (tree);
-    CHECK (loaded.snapshot().keyMap[kRootNote] == (SliceRef { 0, 3 }) && ! loaded.snapshot().keyMap[0].valid(), "keys: old projects keep their notes");
+    CHECK (loaded.snapshot().keyMap[kLegacyFirstKey] == (SliceRef { 0, 3 }) && ! loaded.snapshot().keyMap[0].valid(), "keys: old projects keep their notes");
 }
 
 static void testMoveMarker()

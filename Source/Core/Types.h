@@ -15,7 +15,8 @@ constexpr int kMaxSlices = 288;
 constexpr int kFxSlots   = 4;
 constexpr int kChains    = 3;    // bus 1, bus 2, master
 constexpr int kKeys      = 128;  // one per MIDI note: keyMap is indexed by note number
-constexpr int kRootNote  = 36;   // where the default key map starts (C3 in FL Studio)
+constexpr int kRootNote  = 0;    // where the default key map starts: C0, MIDI note 0
+constexpr int kLegacyFirstKey = 36;   // projects saved before 0.8 kept 48 keys from here (C3)
 constexpr int kFxParams  = 8;
 constexpr int kMinSliceSamples = 256;
 
