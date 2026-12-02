@@ -74,21 +74,33 @@ inline void drawLabel (juce::Graphics& g, const juce::String& s, juce::Rectangle
     g.drawText (s, r, j, true);
 }
 
-// An icon from Icons.h, fitted into `r` and filled with `c`.
+// An icon's box as drawn in the design.
+inline juce::Point<float> iconSize (const icons::Icon& icon)
+{
+    const auto& l = icons::load (icon);
+    return { l.w, l.h };
+}
+
+// An icon from Icons.h, its box fitted into `r`, in `c`. Strokes keep their width in pixels
+// when the icon is scaled, as the design's icons do at their different sizes.
 inline void drawIcon (juce::Graphics& g, const icons::Icon& icon, juce::Rectangle<float> r, juce::Colour c)
 {
-    static std::map<const char*, juce::Path> parsed;
-    auto& p = parsed[icon.d];
-    if (p.isEmpty()) p = juce::Drawable::parseSVGPath (icon.d);
-    const float scale = juce::jmin (r.getWidth() / icon.w, r.getHeight() / icon.h);
-    const auto at = r.getCentre() - juce::Point<float> (icon.w, icon.h) * (scale * 0.5f);
+    const auto& l = icons::load (icon);
+    const float scale = juce::jmin (r.getWidth() / l.w, r.getHeight() / l.h);
+    const auto at = r.getCentre() - juce::Point<float> (l.w, l.h) * (scale * 0.5f);
+    const auto t = juce::AffineTransform::scale (scale).translated (at);
     g.setColour (c);
-    g.fillPath (p, juce::AffineTransform::scale (scale).translated (at));
+    for (const auto& s : l.shapes)
+    {
+        if (s.fill) g.fillPath (s.path, t);
+        if (s.stroke > 0.f) g.strokePath (s.path, juce::PathStrokeType (s.stroke, s.joint, s.cap), t);
+    }
 }
 // Same, at the icon's own size (as drawn in the design) centred on `centre`.
 inline void drawIconAt (juce::Graphics& g, const icons::Icon& icon, juce::Point<float> centre, juce::Colour c, float scale = 1.f)
 {
-    drawIcon (g, icon, juce::Rectangle<float> (icon.w * scale, icon.h * scale).withCentre (centre), c);
+    const auto size = iconSize (icon) * scale;
+    drawIcon (g, icon, juce::Rectangle<float> (size.x, size.y).withCentre (centre), c);
 }
 
 // A rounded box with a 1 px border, as the design's buttons and fields.
@@ -233,7 +245,7 @@ struct Btn : juce::Component, juce::SettableTooltipClient
         }
         if (glyph != nullptr)
         {
-            const float w = glyph->w * glyphScale;
+            const float w = iconSize (*glyph).x * glyphScale;
             const auto slot = glyphAfter ? inner.removeFromRight ((int) std::ceil (w)) : inner.removeFromLeft ((int) std::ceil (w));
             drawIconAt (g, *glyph, slot.toFloat().getCentre(), iconColour, glyphScale);
             if (! glyphAfter) inner.removeFromLeft (gap);

@@ -23,7 +23,8 @@ struct DragAudioButton : juce::Component, juce::SettableTooltipClient
         const bool usable = ctx.view.loadedCount() > 0;
         rbox (g, getLocalBounds().toFloat(), isMouseOver() && usable ? col::panel.brighter (0.12f) : col::panel);
         auto r = getLocalBounds().reduced (12, 0);
-        drawIconAt (g, icons::drag, r.removeFromRight (12).toFloat().getCentre(), usable ? col::accent : col::faint);
+        drawIconAt (g, icons::drag, { (float) getWidth() - 16.f, (float) getHeight() * 0.5f }, usable ? col::accent : col::faint);
+        r.removeFromRight (12);
         drawLabel (g, laps > 1 ? "Drag Audio to DAW  x" + juce::String (laps) : juce::String ("Drag Audio to DAW"), r,
                    usable ? col::text : col::faint, 11.f, juce::Justification::centredLeft, Weight::medium);
     }
@@ -144,19 +145,21 @@ struct TopBar : juce::Component
 
         library.glyph = &icons::music;
         library.look = randomize.look = Btn::Look::flat;
-        library.text (13.f).padLeft = 17;
-        library.gap = 10;
+        library.text (13.f).padLeft = 15;   // icon boxes and gaps as in the design file
+        library.gap = 8;
         randomize.glyph = &icons::sparkle;
         randomize.glyphAfter = true;
         randomize.text (13.f).padLeft = 32;
-        randomize.padRight = 18;
+        randomize.padRight = 16;
         samples.glyph = slices.glyph = &icons::shuffle;
-        samples.text (11.f);
-        slices.text (11.f);
+        samples.glyphScale = slices.glyphScale = 13.f / 15.f;
+        samples.text (11.f).padLeft = 8;
+        slices.text (11.f).padLeft = 10;
+        slices.gap = 11;
         guide.glyph = &icons::chevronDown;
         guide.glyphAfter = true;
         guide.text (11.f).padLeft = 12;
-        guide.padRight = 12;
+        guide.padRight = 8;
         midiOnly.text (10.f, col::dim);
 
         library.onClick = [this] { if (openLibrary) openLibrary(); };

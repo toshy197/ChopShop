@@ -294,7 +294,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
             {
                 g.setColour (col::warn.withAlpha (0.14f));
                 g.fillRect (r);
-                drawIcon (g, icons::lock, { r.getRight() - 18.f, h - 18.f, 11.f, 13.f }, col::warn);
+                drawIconAt (g, icons::lock, { r.getRight() - 12.5f, h - 11.5f }, col::warn);
             }
             if (selected)
             {
@@ -576,6 +576,7 @@ struct CellBar : juce::Component
         {
             icons_[i]->label = {};
             icons_[i]->glyph = glyphs[i];
+            icons_[i]->glyphScale = 15.f / iconSize (*glyphs[i]).x;   // 15 px in the design
             icons_[i]->look = Btn::Look::flat;
             icons_[i]->setTooltip (tips[i]);
         }
@@ -804,10 +805,11 @@ struct SequenceView : juce::Component
             b->text (11.f, col::soft);
         choose.glyph = rndClear.glyph = &icons::chevronDown;
         choose.glyphAfter = rndClear.glyphAfter = true;
-        choose.padLeft = choose.padRight = 12;
-        rndClear.padLeft = rndClear.padRight = 14;
-        random.glyph = &icons::sparkle;
-        random.glyphScale = 0.875f;
+        choose.padLeft = 12;
+        choose.padRight = 7;      // chevron box as in the design file
+        rndClear.padLeft = 14;
+        rndClear.padRight = 9;
+        random.glyph = &icons::rndPitch;   // the design's 16 px sparkle
         lock.glyph = &icons::lock;
         gridSettings.glyph = &icons::sliders;
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ChopShop VERSION 1.0.0 LANGUAGES C CXX)
+project(ChopShop VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -56,6 +56,13 @@ juce_add_binary_data(ChopShopFonts
         Resources/fonts/Inter-SemiBold.ttf
         Resources/fonts/Inter-Bold.ttf)
 
+# ---- icons: SVG files exported from the design file (Resources/icons), read at run time
+file(GLOB CHOPSHOP_ICONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Resources/icons/*.svg)
+juce_add_binary_data(ChopShopIcons
+    HEADER_NAME ChopShopIcons.h
+    NAMESPACE ChopShopIcons
+    SOURCES ${CHOPSHOP_ICONS})
+
 # ---- tests -----------------------------------------------------------------------------------
 if(CHOPSHOP_BUILD_TESTS)
     enable_testing()
@@ -76,7 +83,7 @@ if(CHOPSHOP_BUILD_TESTS)
     chopshop_add_test(ChopShopUiTest Tests/UiTest.cpp)
     foreach(t ChopShopProcessorTest ChopShopUiTest)
         target_sources(${t} PRIVATE Source/PluginProcessor.cpp Source/UI/Editor.cpp)
-        target_link_libraries(${t} PRIVATE ChopShopFonts
+        target_link_libraries(${t} PRIVATE ChopShopFonts ChopShopIcons
             juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics)
     endforeach()
 endif()
@@ -106,6 +113,7 @@ if(CHOPSHOP_BUILD_PLUGIN)
         PRIVATE
             ChopShopCore
             ChopShopFonts
+            ChopShopIcons
             juce::juce_audio_processors juce::juce_audio_utils
             juce::juce_gui_basics juce::juce_gui_extra
         PUBLIC

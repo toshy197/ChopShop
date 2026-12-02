@@ -74,6 +74,46 @@ int main (int argc, char** argv)
         shots = File::getCurrentWorkingDirectory().getChildFile (argv[1]);
         shots.createDirectory();
     }
+    {
+        // every icon file loads, and a contact sheet: each icon at its own size and at 3x
+        bool loaded = true;
+        for (const auto* icon : ui::icons::all)
+        {
+            const auto& l = ui::icons::load (*icon);
+            const bool ok = ! l.shapes.empty() && l.w > 0.f && l.h > 0.f;
+            if (! ok) std::printf ("  icon %s did not load\n", icon->file);
+            loaded = loaded && ok;
+        }
+        CHECK (loaded, "every icon file loads");
+        if (shots != File())
+        {
+            constexpr int cols = 8, cw = 150, ch = 90;
+            const int count = (int) std::size (ui::icons::all);
+            juce::Image sheet (juce::Image::ARGB, cols * cw, (count + cols - 1) / cols * ch, true);
+            {   // the drawing reaches the image when the context ends
+            juce::Graphics g (sheet);
+            g.fillAll (ui::col::space);
+            for (int i = 0; i < count; ++i)
+            {
+                const auto& icon = *ui::icons::all[i];
+                const auto cell = juce::Rectangle<float> ((float) (i % cols * cw), (float) (i / cols * ch), (float) cw, (float) ch);
+                const auto size = ui::iconSize (icon);
+                ui::drawIconAt (g, icon, cell.getTopLeft().translated (20.f, 26.f), ui::col::accent);
+                const auto big = juce::Rectangle<float> (size.x * 3.f, size.y * 3.f).withCentre (cell.getTopLeft().translated (95.f, 34.f));
+                g.setColour (ui::col::panel);
+                g.fillRect (big);
+                ui::drawIcon (g, icon, big, ui::col::text);
+                ui::drawLabel (g, juce::String (icon.file).upToFirstOccurrenceOf (".", false, false), cell.withTrimmedTop (68.f).toNearestInt(),
+                               ui::col::dim, 9.f, juce::Justification::centred);
+            }
+            }
+            const auto file = shots.getChildFile ("00_icons.png");
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            juce::PNGImageFormat().writeImageToStream (sheet, out);
+        }
+    }
+
     const auto temp = File::getSpecialLocation (File::tempDirectory).getChildFile ("chopshop_ui_" + juce::Uuid().toString());
     const auto libDir = temp.getChildFile ("lib");
     makeLibrary (libDir);
