@@ -6,18 +6,41 @@
 // and undoable. Locked cells are never changed by randomise or clear operations.
 namespace cs::patterns
 {
-constexpr int kRhythmPresets = 13;
-constexpr int kSlicePatterns = 13;
-constexpr int kPresets = kRhythmPresets + kSlicePatterns;   // rhythm presets first
+// Presets. Rhythms give every hit its own slice; slice patterns repeat slices ("1 1 2 3 3 2").
+// Projects save the preset by index, so indices never change: 0..12 are the first rhythms, 13..25
+// the first slice patterns, and later ones are appended.
+constexpr int kPresets = 71;
+enum class Feel { straight = 0, dotted, triplet };          // rhythms
+constexpr int kFeels = 3;
+constexpr int kSliceGroups = 8;                              // slice patterns: Spacious .. Broken
 
-juce::String presetName (int preset);
+bool isRhythm (int preset);
+Feel presetFeel (int preset);                                // rhythms
+int presetGroup (int preset);                                // slice patterns: 0 .. kSliceGroups - 1
+int presetDivision (int preset);                             // the grid it is written on: 16, or 12 / 24 (triplets)
+bool isTripletGrid (int division);                           // 12 (1/8T) or 24 (1/16T)
+int presetHitCount (int preset);                             // hits in the preset's own length
+int presetSliceCount (int preset);                           // different slices
+int presetComplexity (int preset);                           // hits, slices and off-beat starts together
+juce::String presetName (int preset);                        // "Boom Bap", or the group and its number: "Tresillo 03"
+juce::String presetSliceText (int preset);                   // the slices hit by hit: "1 1 2 3 3 2"
+juce::String feelName (Feel);
+juce::String groupName (int group);
+int presetBars (int preset);                                 // its own length: 1 or 2 bars of 4/4
+std::vector<int> rhythmsOf (Feel);                           // in the order the Patterns panel lists them
+std::vector<int> slicePatternsOf (int group);                // by complexity, as they are numbered
+int neighbourPreset (int preset, int delta);                 // the previous or next one in the panel's order
+int randomPreset (const Project&, juce::Random&);            // one on the kind of grid the pattern has
 
 // The preset's hits tiled over `bars` of the pattern, with pid = abstract slice number.
 std::vector<Cell> presetCells (int preset, const Pattern& shape);
 
-void applyPreset (Project&, int preset, juce::Random&);      // new rhythm and new slices
+void applyPreset (Project&, int preset, juce::Random&);      // new rhythm and new slices; triplets switch the grid
 void randomizeAll (Project&, juce::Random&);                 // preset + slices + maybe modifiers
 void randomizeSlices (Project&, juce::Random&);              // keeps rhythm and repetition structure
+// A new rhythm of about `hitsPerBar` hits a bar in `feel`, every hit its own slice.
+void randomRhythm (Project&, Feel, int hitsPerBar, juce::Random&);
+void freeSlices (Project&, juce::Random&);                   // every cell its own new slice; rhythm stays
 
 void randomizeFades (Project&, juce::Random&, bool allowIn, bool allowOut);
 void randomizeGates (Project&, juce::Random&);
@@ -69,7 +92,7 @@ void toggleLock (Project&, int step);                        // on empty space: 
 
 // sequence shape
 void setBars (Project&, int bars);                           // grows by tiling, shrinks by clipping
-void changeDivision (Project&, int division);                // refused if a bar would not be whole steps
+void changeDivision (Project&, int division);                // 4, 8, 12, 16, 24, 32; refused if a bar would not be whole steps
 void setTimeSignature (Project&, int beats, int unit);       // unit 1..16; refines the grid if it must
 void shiftGrid (Project&, int steps);                        // rotate the sequence
 void shiftSlices (Project&, int cells);                      // rhythm stays, the sounds move along the cells

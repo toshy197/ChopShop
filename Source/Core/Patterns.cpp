@@ -7,69 +7,146 @@ namespace cs::patterns
 {
 namespace
 {
-// 16 characters per bar of 1/16 steps: x = hit, - = hold, . = rest
-struct Rhythm { const char* name; const char* steps; };
-const Rhythm rhythms[kRhythmPresets] {
-    { "Quarters",       "x---x---x---x---" },
-    { "Eighths",        "x-x-x-x-x-x-x-x-" },
-    { "Sixteenths",     "xxxxxxxxxxxxxxxx" },
-    { "Syncopated",     "x--x--x-x-x--x--" },
-    { "Offbeat",        "..x-..x-..x-..x-" },
-    { "Tresillo",       "x--x--x-x--x--x-" },
-    { "Half Time",      "x-------x---x-x-" },
-    { "Breakbeat",      "x-x-x--xx-x-x-xx" },
-    { "Gallop",         "x-xxx-xxx-xxx-xx" },
-    { "Sparse",         "x-----x---x-----" },
-    { "Stutter End",    "x---x---x-x-xxxx" },
-    { "Two Bar Roller", "x--x--x---x-x---x--x--x---x-xx-x" },
-    { "Two Bar Drop",   "x-----x-x---x---x-----x-x-x-xxxx" },
+// A rhythm is one character per grid step: x = hit, - = hold, . = rest. A slice pattern is
+// "slice:steps" tokens on the 1/16 grid; slice 0 is a rest. Rhythms name their feel, slice
+// patterns their group. The order is the save format: append, never reorder.
+constexpr int S = 0, D = 1, T = 2;   // feels
+enum Group { spacious, dotted, quarters, eighths, driving, syncopated, tresillo, broken };
+struct PresetDef { bool rhythm; int kind; int division; const char* name; const char* text; };
+const PresetDef presets[kPresets] {
+    // 0..12: the first rhythms
+    { true, S, 16, "Four on the Floor", "x---x---x---x---" },
+    { true, S, 16, "Straight Eighths",  "x-x-x-x-x-x-x-x-" },
+    { true, S, 16, "Sixteenths",        "xxxxxxxxxxxxxxxx" },
+    { true, S, 16, "Syncopated",        "x--x--x-x-x--x--" },
+    { true, S, 16, "Offbeat",           "..x-..x-..x-..x-" },
+    { true, D, 16, "Tresillo",          "x--x--x-x--x--x-" },
+    { true, S, 16, "Half Time",         "x-------x---x-x-" },
+    { true, S, 16, "Breakbeat",         "x-x-x--xx-x-x-xx" },
+    { true, S, 16, "Gallop",            "x-xxx-xxx-xxx-xx" },
+    { true, S, 16, "Sparse",            "x-----x---x-----" },
+    { true, S, 16, "Stutter End",       "x---x---x-x-xxxx" },
+    { true, D, 16, "Two Bar Roller",    "x--x--x---x-x---x--x--x---x-xx-x" },
+    { true, S, 16, "Two Bar Drop",      "x-----x-x---x---x-----x-x-x-xxxx" },
+    // 13..25: the first slice patterns
+    { false, eighths,    16, nullptr, "1:2 1:2 2:4 3:2 3:2 2:4" },
+    { false, quarters,   16, nullptr, "1:4 2:4 1:4 3:4" },
+    { false, eighths,    16, nullptr, "1:2 2:2 1:2 2:2 3:2 4:2 3:2 4:2" },
+    { false, quarters,   16, nullptr, "1:4 1:4 1:4 2:4" },
+    { false, tresillo,   16, nullptr, "1:3 2:3 1:2 1:3 2:3 3:2" },
+    { false, eighths,    16, nullptr, "1:2 1:2 1:2 2:2 1:2 1:2 3:2 4:2" },
+    { false, spacious,   16, nullptr, "1:8 2:4 3:4" },
+    { false, broken,     16, nullptr, "1:1 1:1 2:2 3:2 1:2 1:1 1:1 2:2 4:4" },
+    { false, syncopated, 16, nullptr, "1:4 2:2 3:2 1:4 2:2 4:2" },
+    { false, driving,    16, nullptr, "1:2 2:1 2:1 3:4 1:2 2:1 2:1 4:4" },
+    { false, dotted,     16, nullptr, "1:6 2:6 3:4 1:6 2:6 4:4" },
+    { false, quarters,   16, nullptr, "1:4 2:4 3:4 4:4 1:4 2:4 3:2 3:2 5:2 5:2" },
+    { false, driving,    16, nullptr, "1:2 2:2 3:4 1:2 2:2 3:4 1:2 2:2 3:4 4:2 4:2 5:1 5:1 5:1 5:1" },
+    // 26..43: rhythms added in 1.1
+    { true, S, 16, "Boom Bap",           "x--xx-x--xx-x-x-" },
+    { true, S, 16, "Backbeat",           "x---x-x-x---x-x-" },
+    { true, S, 16, "Amen Roll",          "xxx-xxx-x---x---" },
+    { true, S, 16, "Sixteenth Drive",    "xx-xxx-xxx-xxx-x" },
+    { true, D, 16, "Dotted Eighths",     "x--x--x--x--x--x" },
+    { true, D, 16, "Dotted Quarters",    "x-----x-----x-----x-----x-----x-" },
+    { true, D, 16, "Habanera",           "x--xx-x-x--xx-x-" },
+    { true, D, 16, "Dotted Push",        "x--x--x---x--x--" },
+    { true, D, 16, "Dotted Bounce",      "x--x-x--x--x-x--" },
+    { true, D, 16, "Dotted Half",        "x-----x-----x---" },
+    { true, T, 12, "Triplet Quarters",   "x-x-x-x-x-x-" },
+    { true, T, 12, "Triplet Eighths",    "xxxxxxxxxxxx" },
+    { true, T, 12, "Shuffle",            "x-xx-xx-xx-x" },
+    { true, T, 12, "Half-Time Shuffle",  "x-x--xx-x--x" },
+    { true, T, 12, "Gallop Triplet",     "xx-xx-xx-xx-" },
+    { true, T, 24, "Triplet Sixteenths", "xxxxxxxxxxxxxxxxxxxxxxxx" },
+    { true, T, 24, "Triplet Roll",       "x-----x-----x-----xxxxxx" },
+    { true, T, 24, "Trap Roll",          "x--x--x--x--x--x--xxxxxx" },
+    // 44..70: slice patterns added in 1.1
+    { false, spacious,   16, nullptr, "1:8 2:8" },
+    { false, spacious,   16, nullptr, "1:12 2:4" },
+    { false, spacious,   16, nullptr, "1:4 0:4 2:4 0:4" },
+    { false, spacious,   16, nullptr, "1:16 2:8 3:4 4:4" },
+    { false, dotted,     16, nullptr, "1:6 2:6 3:4" },
+    { false, dotted,     16, nullptr, "1:3 1:3 2:3 2:3 3:4" },
+    { false, dotted,     16, nullptr, "1:3 2:3 1:3 2:3 1:2 3:2" },
+    { false, dotted,     16, nullptr, "1:6 2:3 2:3 3:4 1:6 2:3 2:3 4:4" },
+    { false, quarters,   16, nullptr, "1:4 2:4 3:4 4:4" },
+    { false, quarters,   16, nullptr, "1:4 2:4 1:4 2:4 1:4 2:4 3:4 4:4" },
+    { false, eighths,    16, nullptr, "1:2 1:2 2:2 2:2 1:2 1:2 3:2 3:2" },
+    { false, eighths,    16, nullptr, "1:2 2:2 3:2 4:2 1:2 2:2 3:2 5:2" },
+    { false, driving,    16, nullptr, "1:1 1:1 1:1 1:1 2:2 2:2 1:1 1:1 1:1 1:1 3:2 3:2" },
+    { false, driving,    16, nullptr, "1:2 1:1 1:1 2:2 2:1 2:1 3:2 3:1 3:1 4:2 4:1 4:1" },
+    { false, driving,    16, nullptr, "1:1 2:1 1:1 2:1 3:1 3:1 4:2 1:1 2:1 1:1 2:1 5:1 5:1 5:1 5:1" },
+    { false, syncopated, 16, nullptr, "1:3 2:1 0:2 3:2 1:3 2:3 3:2" },
+    { false, syncopated, 16, nullptr, "1:2 0:1 2:3 3:2 0:1 1:3 4:4" },
+    { false, syncopated, 16, nullptr, "1:1 2:2 1:1 3:2 2:2 1:3 4:3 2:2" },
+    { false, syncopated, 16, nullptr, "1:3 2:3 1:2 3:3 2:3 4:2 1:3 2:3 1:2 5:2 5:1 6:5" },
+    { false, tresillo,   16, nullptr, "1:3 1:3 2:2 1:3 1:3 2:2" },
+    { false, tresillo,   16, nullptr, "1:3 2:3 3:2 1:3 2:3 3:2" },
+    { false, tresillo,   16, nullptr, "1:3 2:3 3:2 4:3 5:3 6:2" },
+    { false, tresillo,   16, nullptr, "1:3 2:3 3:2 1:3 2:3 4:2 1:3 2:3 3:2 1:3 5:2 5:1 6:2" },
+    { false, broken,     16, nullptr, "1:3 0:1 2:2 0:2 3:3 1:1 0:2 4:2" },
+    { false, broken,     16, nullptr, "1:1 0:2 2:1 3:3 0:1 1:2 2:1 0:1 4:4" },
+    { false, broken,     16, nullptr, "1:2 2:1 0:1 3:1 1:2 0:1 4:3 2:1 0:1 5:3" },
+    { false, broken,     16, nullptr, "1:1 2:1 0:2 3:3 1:1 0:1 4:2 2:1 5:1 0:1 3:2 1:2 0:1 6:1 2:2 0:2 4:1 5:1 0:1 7:3 3:2" },
 };
 
-// "slice:steps" tokens over one bar of 1/16 (or two)
-const char* const slicePatterns[kSlicePatterns] {
-    "1:2 1:2 2:4 3:2 3:2 2:4",
-    "1:4 2:4 1:4 3:4",
-    "1:2 2:2 1:2 2:2 3:2 4:2 3:2 4:2",
-    "1:4 1:4 1:4 2:4",
-    "1:3 2:3 1:2 1:3 2:3 3:2",
-    "1:2 1:2 1:2 2:2 1:2 1:2 3:2 4:2",
-    "1:8 2:4 3:4",
-    "1:1 1:1 2:2 3:2 1:2 1:1 1:1 2:2 4:4",
-    "1:4 2:2 3:2 1:4 2:2 4:2",
-    "1:2 2:1 2:1 3:4 1:2 2:1 2:1 4:4",
-    "1:6 2:6 3:4 1:6 2:6 4:4",
-    "1:4 2:4 3:4 4:4 1:4 2:4 3:2 3:2 5:2 5:2",
-    "1:2 2:2 3:4 1:2 2:2 3:4 1:2 2:2 3:4 4:2 4:2 5:1 5:1 5:1 5:1",
-};
+const char* const groupNames[kSliceGroups] { "Spacious", "Dotted", "Quarters", "Eighths", "Driving", "Syncopated", "Tresillo", "Broken" };
+const char* const feelNames[kFeels] { "Straight", "Dotted", "Triplet" };
 
 struct Hit { int start, length, id; };
 
-// Preset hits in 1/16 steps, plus the preset's own length in 1/16 steps.
-std::vector<Hit> presetHits (int preset, int& length16)
+bool validPreset (int preset) { return preset >= 0 && preset < kPresets; }
+
+// Preset hits in steps of the preset's own grid, plus its length in those steps.
+std::vector<Hit> presetHits (int preset, int& length)
 {
     std::vector<Hit> hits;
-    length16 = 0;
-    if (preset < kRhythmPresets)
+    length = 0;
+    if (! validPreset (preset)) return hits;
+    const auto& def = presets[preset];
+    if (def.rhythm)
     {
-        const char* s = rhythms[preset].steps;
+        const char* s = def.text;
+        bool holding = false;
         for (int i = 0; s[i] != 0; ++i)
         {
             if (s[i] == 'x')
+            {
                 hits.push_back ({ i, 1, (int) hits.size() });
-            else if (s[i] == '-' && ! hits.empty())
+                holding = true;
+            }
+            else if (s[i] == '-' && holding)
                 ++hits.back().length;
-            ++length16;
+            else
+                holding = false;
+            ++length;
         }
         return hits;
     }
-    for (auto& tok : juce::StringArray::fromTokens (slicePatterns[preset - kRhythmPresets], " ", ""))
+    for (auto& tok : juce::StringArray::fromTokens (def.text, " ", ""))
     {
         const int id = tok.upToFirstOccurrenceOf (":", false, false).getIntValue() - 1;
         const int len = tok.fromFirstOccurrenceOf (":", false, false).getIntValue();
-        hits.push_back ({ length16, len, id });
-        length16 += len;
+        if (id >= 0)
+            hits.push_back ({ length, len, id });
+        length += len;
     }
     return hits;
+}
+
+// The grids, coarse to fine, as the division control steps through them.
+constexpr int divisionLadder[] { 4, 8, 12, 16, 24, 32 };
+
+// Presets of one feel or group, sorted by complexity; ties keep the index order.
+std::vector<int> sortedPresets (bool rhythm, int kind)
+{
+    std::vector<int> out;
+    for (int i = 0; i < kPresets; ++i)
+        if (presets[i].rhythm == rhythm && presets[i].kind == kind)
+            out.push_back (i);
+    std::stable_sort (out.begin(), out.end(), [] (int a, int b) { return presetComplexity (a) < presetComplexity (b); });
+    return out;
 }
 
 template <typename Fn>
@@ -141,35 +218,129 @@ constexpr int scaleMasks[kCustomScale] {
 }
 
 //==============================================================================
+static bool barFits (const Pattern& p, int division);
+
+juce::String feelName (Feel f)  { return feelNames[juce::jlimit (0, kFeels - 1, (int) f)]; }
+juce::String groupName (int g)  { return groupNames[juce::jlimit (0, kSliceGroups - 1, g)]; }
+bool isRhythm (int preset)      { return validPreset (preset) && presets[preset].rhythm; }
+Feel presetFeel (int preset)    { return isRhythm (preset) ? (Feel) presets[preset].kind : Feel::straight; }
+int presetGroup (int preset)    { return validPreset (preset) && ! presets[preset].rhythm ? presets[preset].kind : -1; }
+int presetDivision (int preset) { return validPreset (preset) ? presets[preset].division : 16; }
+bool isTripletGrid (int division) { return division == 12 || division == 24; }
+
+int presetHitCount (int preset)
+{
+    int length = 0;
+    return (int) presetHits (preset, length).size();
+}
+
+int presetBars (int preset)
+{
+    int length = 0;
+    presetHits (preset, length);
+    return juce::jmax (1, length / presetDivision (preset));
+}
+
+int presetSliceCount (int preset)
+{
+    int length = 0, most = 0;
+    for (auto& h : presetHits (preset, length))
+        most = juce::jmax (most, h.id + 1);
+    return most;
+}
+
+int presetComplexity (int preset)
+{
+    int length = 0;
+    const auto hits = presetHits (preset, length);
+    const int division = presetDivision (preset);
+    // off-beat: not on an eighth note; on a triplet grid, not on a beat
+    const int pulse = isTripletGrid (division) ? division / 4 : juce::jmax (1, division / 8);
+    int offbeats = 0;
+    for (auto& h : hits)
+        if (h.start % pulse != 0) ++offbeats;
+    return (int) hits.size() + 2 * presetSliceCount (preset) + offbeats;
+}
+
+std::vector<int> rhythmsOf (Feel f)
+{
+    // the design file's order: the plain ones first, then by character
+    switch (f)
+    {
+        case Feel::straight: return { 0, 1, 2, 26, 27, 28, 29, 3, 4, 6, 7, 8, 9, 10, 12 };
+        case Feel::dotted:   return { 5, 30, 31, 32, 33, 34, 11, 35 };
+        case Feel::triplet:  return { 36, 37, 38, 39, 40, 41, 42, 43 };
+    }
+    return {};
+}
+std::vector<int> slicePatternsOf (int g)   { return sortedPresets (false, g); }
+
 juce::String presetName (int preset)
 {
-    if (preset < 0 || preset >= kPresets) return "Custom";
-    if (preset < kRhythmPresets) return rhythms[preset].name;
-    int len = 0;
+    if (! validPreset (preset)) return "Custom";
+    if (presets[preset].rhythm) return presets[preset].name;
+    const auto list = slicePatternsOf (presets[preset].kind);
+    const int rank = (int) (std::find (list.begin(), list.end(), preset) - list.begin()) + 1;
+    return groupName (presets[preset].kind) + " " + juce::String (rank).paddedLeft ('0', 2);
+}
+
+juce::String presetSliceText (int preset)
+{
+    int length = 0;
     juce::StringArray ids;
-    for (auto& h : presetHits (preset, len))
+    for (auto& h : presetHits (preset, length))
         ids.add (juce::String (h.id + 1));
     return ids.joinIntoString (" ");
+}
+
+int neighbourPreset (int preset, int delta)
+{
+    static const std::vector<int> order = []
+    {
+        std::vector<int> all;
+        for (int f = 0; f < kFeels; ++f)
+            for (int i : rhythmsOf ((Feel) f)) all.push_back (i);
+        for (int g = 0; g < kSliceGroups; ++g)
+            for (int i : slicePatternsOf (g)) all.push_back (i);
+        return all;
+    }();
+    const int n = (int) order.size();
+    const auto it = std::find (order.begin(), order.end(), preset);
+    if (it == order.end()) return delta >= 0 ? order.front() : order.back();
+    const int i = (int) (it - order.begin());
+    return order[(size_t) (((i + delta) % n + n) % n)];
+}
+
+int randomPreset (const Project& pr, juce::Random& rng)
+{
+    // a triplet grid keeps to triplet rhythms, a straight one to the rest
+    const bool triplet = isTripletGrid (pr.pattern.division);
+    std::vector<int> pool;
+    for (int i = 0; i < kPresets; ++i)
+        if (isTripletGrid (presets[i].division) == triplet && i != pr.pattern.preset)
+            pool.push_back (i);
+    return pool.empty() ? 0 : pool[(size_t) rng.nextInt ((int) pool.size())];
 }
 
 std::vector<Cell> presetCells (int preset, const Pattern& shape)
 {
     std::vector<Cell> cells;
-    if (preset < 0 || preset >= kPresets) return cells;
+    if (! validPreset (preset)) return cells;
 
-    int length16 = 0;
-    const auto hits = presetHits (preset, length16);
+    int length = 0;
+    const auto hits = presetHits (preset, length);
+    if (length <= 0) return cells;
     const int total = shape.totalSteps();
-    const double scale = shape.division / 16.0;
-    const bool rhythm = preset < kRhythmPresets;
+    const double scale = shape.division / (double) presetDivision (preset);
+    const bool rhythm = presets[preset].rhythm;
 
     int idOffset = 0;
-    for (int tile = 0; tile * length16 * scale < total && (int) cells.size() < kMaxCells; ++tile)
+    for (int tile = 0; tile * length * scale < total && (int) cells.size() < kMaxCells; ++tile)
     {
         for (auto& h : hits)
         {
-            const int a = juce::roundToInt ((tile * length16 + h.start) * scale);
-            const int b = juce::jmin (total, juce::roundToInt ((tile * length16 + h.start + h.length) * scale));
+            const int a = juce::roundToInt ((tile * length + h.start) * scale);
+            const int b = juce::jmin (total, juce::roundToInt ((tile * length + h.start + h.length) * scale));
             if (b <= a || a >= total || (int) cells.size() >= kMaxCells) continue;
             Cell c;
             c.start = a;
@@ -183,12 +354,26 @@ std::vector<Cell> presetCells (int preset, const Pattern& shape)
     return cells;
 }
 
-void applyPreset (Project& pr, int preset, juce::Random& rng)
+// Moves the pattern onto a grid that `division` lands on: a triplet grid for triplet material,
+// a straight one otherwise. A grid that already fits stays.
+static void fitGrid (Project& pr, int division)
 {
     auto& p = pr.pattern;
-    auto fresh = presetCells (preset, p);
-    if (fresh.empty()) return;
+    const bool triplet = isTripletGrid (division);
+    if (triplet == isTripletGrid (p.division) && (! triplet || p.division % division == 0)) return;
+    for (int d : { division, triplet ? 24 : 32 })
+        if (barFits (p, d))
+        {
+            changeDivision (pr, d);
+            return;
+        }
+}
 
+// New cells, pid = abstract slice number, go into the space the locked cells leave; every
+// abstract slice gets a slice not in use yet.
+static void placeCells (Project& pr, const std::vector<Cell>& fresh, juce::Random& rng)
+{
+    auto& p = pr.pattern;
     std::vector<Cell> kept;
     for (auto& c : p.cells)
         if (c.locked && c.start < p.totalSteps())
@@ -226,8 +411,17 @@ void applyPreset (Project& pr, int preset, juce::Random& rng)
     }
 
     p.cells = std::move (result);
-    p.preset = preset;
     sanitize (p);
+}
+
+void applyPreset (Project& pr, int preset, juce::Random& rng)
+{
+    if (! validPreset (preset)) return;
+    fitGrid (pr, presetDivision (preset));
+    const auto fresh = presetCells (preset, pr.pattern);
+    if (fresh.empty()) return;
+    placeCells (pr, fresh, rng);
+    pr.pattern.preset = preset;
 }
 
 void randomizeAll (Project& pr, juce::Random& rng)
@@ -236,7 +430,7 @@ void randomizeAll (Project& pr, juce::Random& rng)
     if (pr.loadedCount() == 0) return;
 
     const bool anyLocked = std::any_of (p.cells.begin(), p.cells.end(), [] (const Cell& c) { return c.locked; });
-    const int preset = rng.nextInt (kPresets);
+    const int preset = randomPreset (pr, rng);
     if (! p.lengthLocked && ! anyLocked)
         p.bars = rng.nextFloat() < 0.65f ? 1 : 2;
 
@@ -245,6 +439,99 @@ void randomizeAll (Project& pr, juce::Random& rng)
     if (rng.nextFloat() < 0.35f) randomizeFades (pr, rng, true, true);
     if (rng.nextFloat() < 0.35f) randomizeGates (pr, rng);
     if (rng.nextFloat() < 0.30f) randomizeRepeats (pr, rng);
+}
+
+void randomRhythm (Project& pr, Feel feel, int hitsPerBar, juce::Random& rng)
+{
+    auto& p = pr.pattern;
+    if (pr.loadedCount() == 0) return;
+
+    const bool triplet = feel == Feel::triplet;
+    fitGrid (pr, triplet ? (hitsPerBar > 8 ? 24 : 12) : 16);
+    if (! triplet && p.division < 16 && barFits (p, 16))
+        changeDivision (pr, 16);   // dotted and syncopated hits need sixteenths
+
+    // Where hits go: beats first, then the feel's own pulse, then the rest.
+    const int division = p.division, steps = p.stepsPerBar();
+    const int beat = juce::jmax (1, division / juce::jmax (1, p.beatUnit));
+    std::vector<float> weight ((size_t) steps, 1.f);
+    for (int s = 0; s < steps; ++s)
+    {
+        auto& w = weight[(size_t) s];
+        if (feel == Feel::dotted)
+        {
+            const bool onSixteenth = (s * 16) % division == 0;
+            const int u = s * 16 / division;
+            w = ! onSixteenth ? 0.5f : u % 3 == 0 ? 8.f : u % 4 == 0 ? 3.f : 1.f;
+        }
+        else if (triplet)
+            w = s % beat == 0 ? 8.f : division == 24 && s % 2 != 0 ? 2.f : 4.f;
+        else
+            w = s % beat == 0 ? 8.f : division >= 8 && s % (division / 8) == 0 ? 4.f
+              : division >= 16 && s % (division / 16) == 0 ? 2.f : 1.f;
+    }
+
+    // weighted picks without putting back; the downbeat always plays
+    const int hits = juce::jlimit (1, steps, hitsPerBar);
+    std::vector<int> chosen { 0 };
+    weight[0] = 0.f;
+    while ((int) chosen.size() < hits)
+    {
+        float sum = 0.f;
+        for (float w : weight) sum += w;
+        if (sum <= 0.f) break;
+        float r = rng.nextFloat() * sum;
+        int pick = -1;
+        for (int s = 0; s < steps; ++s)
+        {
+            if (weight[(size_t) s] <= 0.f) continue;
+            pick = s;
+            r -= weight[(size_t) s];
+            if (r < 0.f) break;
+        }
+        if (pick < 0) break;
+        chosen.push_back (pick);
+        weight[(size_t) pick] = 0.f;
+    }
+    std::sort (chosen.begin(), chosen.end());
+
+    // the same bar every bar, every hit its own slice, held until the next one
+    std::vector<int> starts;
+    for (int bar = 0; bar < juce::jmax (1, p.bars); ++bar)
+        for (int s : chosen)
+            starts.push_back (bar * steps + s);
+    std::vector<Cell> fresh;
+    for (size_t i = 0; i < starts.size() && (int) fresh.size() < kMaxCells; ++i)
+    {
+        Cell c;
+        c.start = starts[i];
+        c.length = (i + 1 < starts.size() ? starts[i + 1] : p.totalSteps()) - c.start;
+        c.pid = (int) i;
+        fresh.push_back (c);
+    }
+    placeCells (pr, fresh, rng);
+    p.preset = -1;
+}
+
+void freeSlices (Project& pr, juce::Random& rng)
+{
+    auto& p = pr.pattern;
+    if (pr.loadedCount() == 0) return;
+
+    std::vector<SliceRef> used;
+    for (auto& c : p.cells)
+        if (c.locked) used.push_back (refOf (pr, c));
+    for (auto& c : p.cells)
+    {
+        if (c.locked) continue;
+        const auto ref = freshRef (pr, rng, used);
+        if (! ref.valid()) continue;
+        used.push_back (ref);
+        c.pid = newPid (p, ref);
+        c.skip = 0.f;
+    }
+    p.preset = -1;
+    sanitize (p);
 }
 
 void randomizeSlices (Project& pr, juce::Random& rng)
@@ -645,7 +932,7 @@ static bool barFits (const Pattern& p, int division)
 void changeDivision (Project& pr, int division)
 {
     auto& p = pr.pattern;
-    if (division != 4 && division != 8 && division != 16 && division != 32) return;
+    if (std::find (std::begin (divisionLadder), std::end (divisionLadder), division) == std::end (divisionLadder)) return;
     if (division == p.division || ! barFits (p, division)) return;
     const double scale = (double) division / p.division;
     p.division = division;
@@ -665,8 +952,10 @@ void setTimeSignature (Project& pr, int beats, int unit)
     auto& p = pr.pattern;
     p.beatsPerBar = juce::jlimit (1, 16, beats);
     p.beatUnit = unit == 1 || unit == 2 || unit == 8 || unit == 16 ? unit : 4;
+    // e.g. 7/8 on a 1/4 grid: the next finer grid of the same kind that a bar fits, else 1/32
     int division = p.division;
-    while (! barFits (p, division) && division < 32) division *= 2;   // e.g. 7/8 on a 1/4 grid
+    while (! barFits (p, division) && division < 32) division *= 2;
+    if (! barFits (p, division) || division > 32) division = 32;
     changeDivision (pr, division);
     sanitize (p);
 }

@@ -59,24 +59,26 @@ struct DragAudioButton : juce::Component, juce::SettableTooltipClient
 };
 
 //==============================================================================
-struct GuidePanel : juce::Component
+// The Guide menu: 234 x 413 under the Guide dropdown, as the design.
+struct GuidePanel : Popover
 {
     Context& ctx;
     std::array<Btn, cs::kGuideTypes> types;
     Drag volume, duck;
 
-    explicit GuidePanel (Context& c) : ctx (c)
+    explicit GuidePanel (Context& c) : Popover ("GUIDE DRUM", true), ctx (c)
     {
         for (int i = 0; i < cs::kGuideTypes; ++i)
         {
             auto& b = types[(size_t) i];
             const auto type = cs::guideAt (i);
+            b.look = Btn::Look::row;
             b.label = cs::guideName (type);
             b.isOn = [this, type] { return ctx.view.guide.type == type; };
             b.onClick = [this, type] { ctx.edit ([type] (cs::Project& p) { p.guide.type = type; }, false); repaint(); };
             addAndMakeVisible (b);
         }
-        volume.style = duck.style = Drag::Style::bar;
+        volume.style = duck.style = Drag::Style::slider;
         volume.name = "Volume";
         volume.def = 30.f / 36.f;
         volume.get = [this] { return (ctx.view.guide.volumeDb + 30.f) / 36.f; };
@@ -84,21 +86,25 @@ struct GuidePanel : juce::Component
         volume.show = [] (float v) { return juce::String (v * 36.f - 30.f, 1) + " dB"; };
         duck.name = "Duck";
         duck.def = 0.f;
-        duck.show = [] (float v) { return juce::String (juce::roundToInt (v * 100.f)) + " %"; };
+        duck.show = [] (float v) { return juce::String (juce::roundToInt (v * 100.f)) + "%"; };
         duck.get = [this] { return ctx.view.guide.duck; };
         duck.set = [this] (float v, const juce::ModifierKeys&) { ctx.edit ([v] (cs::Project& p) { p.guide.duck = v; }, false); };
         addAndMakeVisible (volume);
         addAndMakeVisible (duck);
     }
-    void paint (juce::Graphics& g) override { box (g, getLocalBounds(), col::panel); }
+    void paint (juce::Graphics& g) override
+    {
+        Popover::paint (g);
+        g.setColour (juce::Colour (0xff333155));
+        g.fillRect (16, 306, getWidth() - 32, 1);
+    }
     void resized() override
     {
-        auto r = getLocalBounds().reduced (6);
-        for (auto& b : types) b.setBounds (r.removeFromTop (24).reduced (0, 1));
-        r.removeFromTop (6);
-        volume.setBounds (r.removeFromTop (24));
-        r.removeFromTop (4);
-        duck.setBounds (r.removeFromTop (24));
+        placeClose (14.f, 18, 14);
+        for (size_t i = 0; i < types.size(); ++i)
+            types[i].setBounds (8, 43 + 28 * (int) i, getWidth() - 16, 28);
+        volume.setBounds (16, 322, getWidth() - 32, 32);
+        duck.setBounds (16, 366, getWidth() - 32, 32);
     }
 };
 

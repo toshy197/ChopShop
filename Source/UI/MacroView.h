@@ -8,37 +8,38 @@ namespace ui
 {
 namespace pat = cs::patterns;
 
-struct ScalePanel : juce::Component
+// Rnd Pitch – Scale: 376 x 311 above the macro knobs, as the design. A one-octave keyboard from
+// the root shows the scale's notes; clicking a note makes a Custom scale.
+struct ScalePanel : Popover
 {
     static constexpr int kButtons = pat::kScales - 1;      // Custom is made with the keys, not a button
 
     Context& ctx;
     std::array<Btn, kButtons> scales;
-    Btn upDown, upOnly { "+", {} }, close { "X", {} };
-    std::function<void()> done;
+    Btn upDown, upOnly { "+", {} };
 
-    explicit ScalePanel (Context& c) : ctx (c)
+    explicit ScalePanel (Context& c) : Popover (juce::String::fromUTF8 ("Rnd Pitch \xe2\x80\x93 Scale"), false), ctx (c)
     {
         for (int i = 0; i < kButtons; ++i)
         {
             auto& b = scales[(size_t) i];
             b.label = pat::scaleName (i);
-            b.textSize = 11.5f;
+            b.text (10.f, col::soft);
             b.isOn = [this, i] { return ctx.proc.macros().scale == i; };
             b.onClick = [this, i] { choose (i); };
             addAndMakeVisible (b);
         }
         upDown.label = juce::String::fromUTF8 ("\xc2\xb1");
-        upDown.textSize = upOnly.textSize = 17.f;
+        upDown.text (11.f, col::soft);
+        upOnly.text (11.f, col::soft);
         upDown.setTooltip ("Pitch up and down");
         upOnly.setTooltip ("Pitch up only");
         upDown.isOn = [this] { return ctx.proc.macros().bipolar; };
         upOnly.isOn = [this] { return ! ctx.proc.macros().bipolar; };
         upDown.onClick = [this] { ctx.setParam (ids::bipolar, 1.f); repaint(); };
         upOnly.onClick = [this] { ctx.setParam (ids::bipolar, 0.f); repaint(); };
-        close.onClick = [this] { if (done) done(); };
-        for (auto* comp : std::initializer_list<juce::Component*> { &upDown, &upOnly, &close })
-            addAndMakeVisible (comp);
+        addAndMakeVisible (upDown);
+        addAndMakeVisible (upOnly);
     }
 
     void choose (int scale)
@@ -49,7 +50,7 @@ struct ScalePanel : juce::Component
         for (auto* child : getChildren()) child->repaint();
     }
 
-    // The name of the root: the key everything is playing in, C when unknown.
+    // The root: the key everything is playing in, C when unknown.
     int rootNote() const
     {
         const int key = cs::masterKey (ctx.view);
@@ -58,15 +59,22 @@ struct ScalePanel : juce::Component
         return ((root % 12) + 12) % 12;
     }
 
-    // Key `step` semitones above the root.
+    static bool isBlack (int note) { return note == 1 || note == 3 || note == 6 || note == 8 || note == 10; }
+
+    // Key `step` semitones above the root. Seven white keys 47 x 65, 49 apart, from the root (or the
+    // white key below it when the root is black); black keys 29 x 39 over the gaps.
     juce::Rectangle<int> keyBounds (int step) const
     {
-        const int w = (getWidth() - 24) / 12;
-        const bool black = isBlack ((rootNote() + step) % 12);
-        return { 12 + step * w, getHeight() - 62, w - 3, black ? 36 : 52 };
+        const int root = rootNote();
+        const int first = isBlack (root) ? (root + 11) % 12 : root;   // the first white key
+        const int note = (root + step) % 12;
+        const int offset = (note - first + 12) % 12;                  // semitones above the first white key
+        int whites = 0;
+        for (int k = 0; k < offset; ++k)
+            if (! isBlack ((first + k) % 12)) ++whites;
+        if (! isBlack (note)) return { 16 + 49 * whites, 213, 47, 65 };
+        return juce::Rectangle<int> (29, 39).withCentre ({ 16 + 49 * whites - 3, 213 + 19 }).withY (213);
     }
-
-    static bool isBlack (int note) { return note == 1 || note == 3 || note == 6 || note == 8 || note == 10; }
 
     // Adds or removes a note, which turns the scale into Custom. The last note stays.
     void toggleNote (int step)
@@ -81,42 +89,51 @@ struct ScalePanel : juce::Component
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        for (int step = 0; step < 12; ++step)
-            if (keyBounds (step).contains (e.getPosition()))
-                return toggleNote (step);
+        for (bool black : { true, false })   // black keys lie over the white ones
+            for (int step = 0; step < 12; ++step)
+                if (isBlack ((rootNote() + step) % 12) == black && keyBounds (step).contains (e.getPosition()))
+                    return toggleNote (step);
     }
 
     void paint (juce::Graphics& g) override
     {
-        box (g, getLocalBounds(), col::panel);
         const auto m = ctx.proc.macros();
-        drawText (g, m.scale == pat::kCustomScale ? "Rnd Pitch - Custom scale" : "Rnd Pitch - Scale",
-                  { 12, 8, 180, 28 }, col::text, 13.5f, juce::Justification::centredLeft, true);
+        title = juce::String::fromUTF8 (m.scale == pat::kCustomScale ? "Rnd Pitch \xe2\x80\x93 Custom" : "Rnd Pitch \xe2\x80\x93 Scale");
+        Popover::paint (g);
+
+        static const char* names[] { "C", "C\xe2\x99\xaf", "D", "D\xe2\x99\xaf", "E", "F", "F\xe2\x99\xaf", "G", "G\xe2\x99\xaf", "A", "A\xe2\x99\xaf", "B" };
+        const int root = rootNote();
+        drawLabel (g, "ROOT  " + juce::String::fromUTF8 (names[root]), { 16, 189, 80, 12 }, col::dim, 9.f,
+                   juce::Justification::centredLeft, Weight::semibold, 0.08f);
+        drawLabel (g, pat::scaleName (m.scale) + juce::String::fromUTF8 (" \xc2\xb7 click notes to customize"), { 101, 189, 260, 12 }, col::dim, 9.f);
 
         const int mask = pat::scaleMask (m.scale, m.notes);
-        static const char* names[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        for (int step = 0; step < 12; ++step)
-        {
-            const int note = (rootNote() + step) % 12;
-            const auto r = keyBounds (step);
-            const bool in = (mask >> step) & 1;
-            const auto lit = isBlack (note) ? col::accent.darker (0.35f) : col::accent;
-            box (g, r, in ? lit : col::raised, col::line);
-            drawText (g, names[note], r.withTop (r.getBottom() - 18), in ? col::space : col::dim, 11.f);
-        }
+        for (bool black : { false, true })
+            for (int step = 0; step < 12; ++step)
+            {
+                const int note = (root + step) % 12;
+                if (isBlack (note) != black) continue;
+                const auto r = keyBounds (step).toFloat();
+                const bool in = (mask >> step) & 1;
+                g.setColour (black ? (in ? juce::Colour (0xff7370de) : juce::Colour (0xff1b182e))
+                                   : (in ? col::accent : juce::Colour (0xff403b5b)));
+                g.fillRoundedRectangle (r, 2.f);
+                if (black) { g.setColour (col::panel); g.drawRoundedRectangle (r, 2.f, 1.f); }
+                drawLabel (g, juce::String::fromUTF8 (names[note]), r.toNearestInt().withTop ((int) r.getBottom() - (black ? 17 : 21)).withHeight (13),
+                           in ? juce::Colour (0xff2a2850) : col::dim, black ? 8.f : 10.f, juce::Justification::centred);
+            }
+        drawLabel (g, "Custom note mask follows the loop key", { 16, 290, 300, 12 }, col::dim, 9.f);
     }
 
     void resized() override
     {
-        close.setBounds (getWidth() - 36, 8, 28, 28);
-        upOnly.setBounds (getWidth() - 74, 8, 28, 28);
-        upDown.setBounds (getWidth() - 102, 8, 28, 28);
-        const int w = (getWidth() - 24) / 4;
+        placeClose (16.f, 18, 17);
+        upDown.setBounds (258, 11, 30, 28);
+        upOnly.setBounds (292, 11, 30, 28);
         for (int i = 0; i < kButtons; ++i)
-            scales[(size_t) i].setBounds (12 + (i % 4) * w, 46 + (i / 4) * 32, w - 4, 28);
+            scales[(size_t) i].setBounds (16 + (i % 4) * 87, 55 + (i / 4) * 31, 81, 26);
     }
 };
-
 struct Macros : juce::Component
 {
     Context& ctx;

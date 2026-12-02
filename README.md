@@ -24,10 +24,10 @@ No third-party samples are included. Everything you hear comes from your own fil
 - Up to 288 slices per loop. Double-click the waveform to add or remove a marker.
 
 **Sequence**
-- 13 rhythm presets and 13 slice patterns.
+- 31 rhythm presets (straight, dotted, triplet) and 40 slice patterns in 8 groups, plus a Randomize that makes a new rhythm of about the hits you ask for.
 - Double-click inside a cell to cut it on the nearest grid line. The second part keeps the slice and plays on from where the first part stops, so a cut alone does not change the sound. Each part can then be shuffled, pitched, gated or moved on its own. The loop's slices are not touched.
 - Each cell shows the audio it really plays: from its place in the slice, for as long as the cell lasts. When the slice is shorter than the cell, the rest of the cell stays empty.
-- Length 1–8 bars, grid 1/4–1/32, time signature 1–16 / 1, 2, 4, 8 or 16, swing, and *Lock len*.
+- Length 1–8 bars, grid 1/4, 1/8, 1/8T, 1/16, 1/16T or 1/32, time signature 1–16 / 1, 2, 4, 8 or 16, swing, and *Lock len*.
 - The shift arrows have two modes. *Grid* moves the whole sequence one step. *Slice* keeps the rhythm and moves the sounds one cell along.
 - Each cell has a slice, gate, repeats (1–8), fade in and out with curves, gain, pitch, and sends to bus 1 and bus 2.
 - *Randomize* picks a new pattern. *Slices* gives new slices but keeps the rhythm and its repetition structure. *Samples* swaps in other loops from the library. Locked cells survive all three.

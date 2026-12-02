@@ -37,3 +37,13 @@ Choices that the specification and the design file do not settle. They may diffe
 - Icons are the design file's SVG exports. Strokes keep their pixel width when an icon is drawn smaller or larger, as the design's icons do at their different sizes.
 - The "Drum" toggle in slice settings is drawn as in the design but disabled; what it should do is unknown (owner's choice, 2026-12-02).
 - The library has no tags (owner's choice, 2026-12-02).
+
+## Patterns (1.1)
+
+- **Preset library:** 31 rhythms and 40 slice patterns, written for ChopShop. Saved projects keep the preset by index, so the 26 from 1.0 keep indices 0–25 (Quarters is now called Four on the Floor, Eighths Straight Eighths) and the new ones follow.
+- Rhythms are grouped by feel (Straight, Dotted, Triplet) in the design's order. Slice patterns are in 8 groups of 5, numbered by complexity (hits + 2 × different slices + hits off the eighth notes); the panel can sort them by hits or slices instead.
+- **Triplet rhythms move the grid** to 1/8T or 1/16T; picking a straight rhythm or a slice pattern moves it back to 1/16. *Randomize* on the top bar stays with the kind of grid the pattern has.
+- **The panel's Randomize** makes a new rhythm in the feel in view with about as many hits a bar as the *Slices* slider says (1–15), every hit its own slice; on the Slice Patterns tab it picks another pattern of the group in view. The design does not say what the slider does; this is our reading.
+- **Free** gives every unlocked cell a slice of its own and keeps the rhythm.
+- Clicking a pattern applies it and leaves the panel open, so several can be tried in a row.
+- Swing delays every second grid step on triplet grids too.

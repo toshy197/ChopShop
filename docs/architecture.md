@@ -61,4 +61,4 @@ Host parameters (PluginProcessor): `gate`, `nudge`, `chance`, `tight` (−1..1),
 
 ## Grid and timing
 
-`Pattern::division` is steps per whole note (4, 8, 16, 32). The player uses `ppqPerStep = 4 / division`, so any division works there; `changeDivision`, the project load clamp and the UI division control limit the choices.
+`Pattern::division` is steps per whole note (4, 8, 12, 16, 24, 32; 12 and 24 are the triplet grids 1/8T and 1/16T). The player uses `ppqPerStep = 4 / division`, so any division works there; `changeDivision`, the project load clamp and the UI division control limit the choices.

@@ -82,7 +82,8 @@ inline juce::Point<float> iconSize (const icons::Icon& icon)
 }
 
 // An icon from Icons.h, its box fitted into `r`, in `c`. Strokes keep their width in pixels
-// when the icon is scaled, as the design's icons do at their different sizes.
+// when the icon is drawn larger, as the design's icons do at their different sizes; drawn
+// smaller they thin with it, down to 1 px, so a small icon (the sparkle in "Rnd ✧") stays an outline.
 inline void drawIcon (juce::Graphics& g, const icons::Icon& icon, juce::Rectangle<float> r, juce::Colour c)
 {
     const auto& l = icons::load (icon);
@@ -93,7 +94,11 @@ inline void drawIcon (juce::Graphics& g, const icons::Icon& icon, juce::Rectangl
     for (const auto& s : l.shapes)
     {
         if (s.fill) g.fillPath (s.path, t);
-        if (s.stroke > 0.f) g.strokePath (s.path, juce::PathStrokeType (s.stroke, s.joint, s.cap), t);
+        if (s.stroke > 0.f)
+        {
+            const float w = scale >= 0.85f ? s.stroke : juce::jmax (1.f, s.stroke * scale);
+            g.strokePath (s.path, juce::PathStrokeType (w, s.joint, s.cap), t);
+        }
     }
 }
 // Same, at the icon's own size (as drawn in the design) centred on `centre`.
@@ -230,7 +235,8 @@ struct LookAndFeel : juce::LookAndFeel_V4
 struct Btn : juce::Component, juce::SettableTooltipClient
 {
     // bare: icon or text only, no box even when on. chip: a dark chip without a border; on, lit with an accent border.
-    enum class Look { box, flat, bare, chip };
+    // row: a menu row, text at the left; on, filled with a check mark at the right.
+    enum class Look { box, flat, bare, chip, row };
 
     juce::String label;
     std::function<void()> onClick;
@@ -261,6 +267,22 @@ struct Btn : juce::Component, juce::SettableTooltipClient
             rbox (g, r, on ? col::on : col::panel.brighter (0.08f), juce::Colours::transparentBlack);
         else if (look == Look::chip)
             rbox (g, r, on ? col::on : (over ? col::panel.brighter (0.08f) : col::panel), on ? col::accent : juce::Colours::transparentBlack);
+        else if (look == Look::row)
+        {
+            if (on || over) rbox (g, r, on ? col::chosen : col::panel.brighter (0.06f), juce::Colours::transparentBlack);
+            drawLabel (g, label, getLocalBounds().withTrimmedLeft (9), on ? col::text : col::soft, 10.f);
+            if (on)   // a check mark, 8 x 6, 22 px from the right
+            {
+                juce::Path tick;
+                const float x = r.getRight() - 26.f, y = r.getCentreY();
+                tick.startNewSubPath (x, y);
+                tick.lineTo (x + 3.f, y + 3.f);
+                tick.lineTo (x + 8.f, y - 3.f);
+                g.setColour (col::accent);
+                g.strokePath (tick, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
+            return;
+        }
 
         const auto textColour = usable ? (on && look != Look::bare ? juce::Colours::white : ink) : col::faint;
         const auto iconColour = usable ? (on && look == Look::bare ? col::text : col::accent) : col::faint;
@@ -305,7 +327,8 @@ struct Drag : juce::Component, juce::SettableTooltipClient
 {
     // knob: the older small knob. macro: the design's disc with an arc, an icon, name and value.
     // dial: the design's small ring with an icon (Pitch, Out), name and a line under it.
-    enum class Style { knob, box, bar, macro, dial };
+    // slider: the design's popover slider: name and value on a line, a 5 px track under them.
+    enum class Style { knob, box, bar, macro, dial, slider };
 
     Style style = Style::box;
     juce::String name;
@@ -346,6 +369,20 @@ struct Drag : juce::Component, juce::SettableTooltipClient
             if (glyph != nullptr) drawIconAt (g, *glyph, c, col::accent);
             drawLabel (g, name, { 0, 47, getWidth(), 14 }, col::soft, 9.f, juce::Justification::centred, Weight::medium);
             drawLabel (g, value, { 0, 70, getWidth(), 14 }, col::dim, 9.f, juce::Justification::centred);
+            return;
+        }
+        if (style == Style::slider)
+        {
+            drawLabel (g, name, { 0, 0, getWidth() / 2, 16 }, col::text, 10.f);
+            drawLabel (g, value, { getWidth() / 2, 0, getWidth() - getWidth() / 2 - 8, 16 }, col::text, 10.f, juce::Justification::centredRight);
+            const juce::Rectangle<float> track (0.f, 23.f, (float) getWidth(), 5.f);
+            g.setColour (col::lane);
+            g.fillRoundedRectangle (track, 2.5f);
+            g.setColour (col::accent);
+            g.fillRoundedRectangle (track.withWidth (juce::jmax (0.f, track.getWidth() * v)), 2.5f);
+            const float x = juce::jlimit (3.f, track.getRight() - 3.f, track.getWidth() * v);
+            g.setColour (over || held ? juce::Colours::white : col::text);
+            g.fillRoundedRectangle (juce::Rectangle<float> (6.f, 13.f).withCentre ({ x, track.getCentreY() }), 2.f);
             return;
         }
         if (style == Style::dial)
@@ -404,11 +441,11 @@ struct Drag : juce::Component, juce::SettableTooltipClient
         held = true;
         startValue = get ? get() : 0.f;
         if (begin) begin();
-        if (style == Style::bar && set) apply ((float) e.x / (float) juce::jmax (1, getWidth()), e.mods);
+        if ((style == Style::bar || style == Style::slider) && set) apply ((float) e.x / (float) juce::jmax (1, getWidth()), e.mods);
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (style == Style::bar)
+        if (style == Style::bar || style == Style::slider)
             apply ((float) e.x / (float) juce::jmax (1, getWidth()), e.mods);
         else
             apply (startValue + (float) (-e.getDistanceFromDragStartY() + e.getDistanceFromDragStartX())
@@ -528,6 +565,37 @@ struct Overlay : juce::Component
     void mouseDown (const juce::MouseEvent&) override
     {
         if (close) close();
+    }
+};
+
+// The design's popover: a rounded panel, a title at the top left and a close icon at the top right.
+// Derived panels place `closeButton` (see placeClose) and call Popover::paint first.
+struct Popover : juce::Component
+{
+    juce::String title;
+    bool caps = false;      // small letter-spaced capitals ("GUIDE DRUM"); otherwise a 13 pt heading
+    Btn closeButton;
+
+    Popover (juce::String t, bool smallCaps) : title (std::move (t)), caps (smallCaps)
+    {
+        closeButton.glyph = &icons::close;
+        closeButton.look = Btn::Look::bare;
+        closeButton.setTooltip ("Close");
+        closeButton.onClick = [this] { if (auto* o = findParentComponentOfClass<Overlay>()) if (o->close) o->close(); };
+        addAndMakeVisible (closeButton);
+    }
+    // the close icon, `size` px, its right edge `right` px in from the panel's right, its top at `top`
+    void placeClose (float size, int right, int top)
+    {
+        closeButton.glyphScale = size / iconSize (icons::close).x;
+        const int s = (int) std::ceil (size) + 8;
+        closeButton.setBounds (getWidth() - right - s + 4, top - 4, s, s);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        rbox (g, getLocalBounds().toFloat(), col::panel, juce::Colour (0xff4a466d), 8.f);
+        if (caps) drawLabel (g, title, { 16, 16, getWidth() - 60, 12 }, col::dim, 9.f, juce::Justification::centredLeft, Weight::semibold, 0.08f);
+        else      drawLabel (g, title, { 16, 16, getWidth() - 140, 18 }, col::text, 13.f, juce::Justification::centredLeft, Weight::semibold);
     }
 };
 }

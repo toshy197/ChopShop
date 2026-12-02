@@ -93,29 +93,23 @@ void Root::openLibrary (int slot)
 
 void Root::openGuide()
 {
-    showOverlay (std::make_unique<GuidePanel> (ctx), { kWidth - 206, 46, 190, 288 }, false);
+    showOverlay (std::make_unique<GuidePanel> (ctx), { 1030, 51, 234, 413 }, false);
 }
 
 void Root::openPresets()
 {
-    auto panel = std::make_unique<PresetPanel> (ctx);
-    const juce::Component::SafePointer<Root> self (this);
-    panel->done = [self] { if (self != nullptr) self->dismissOverlay(); };
-    showOverlay (std::move (panel), { 16, panelTop() + 8 - 344, 620, 344 }, false);
+    showOverlay (std::make_unique<PresetPanel> (ctx), { 16, 98, 416, 414 }, false);
 }
 
 void Root::openRndClear()
 {
     showOverlay (std::make_unique<RndClearPanel> (ctx, sequence.fadeIn, sequence.fadeOut),
-                 { kWidth - 304, panelTop() + 8 - 250, 288, 250 }, false);
+                 { 930, 160, 334, 350 }, false);
 }
 
 void Root::openScales()
 {
-    auto panel = std::make_unique<ScalePanel> (ctx);
-    const juce::Component::SafePointer<Root> self (this);
-    panel->done = [self] { if (self != nullptr) self->dismissOverlay(); };
-    showOverlay (std::move (panel), { kWidth - 352, macros.getY() - 248, 336, 244 }, false);
+    showOverlay (std::make_unique<ScalePanel> (ctx), { 888, 180, 376, 311 }, false);
 }
 
 void Root::selectLoop (int slot)

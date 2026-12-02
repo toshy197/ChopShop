@@ -120,8 +120,9 @@ static void testSliceStructure()
     SharedProject sp;
     sp.setLoop (0, "a", makeHits (32, 8.0));
     juce::Random rng (5);
-    const int preset = pat::kRhythmPresets;   // first slice pattern
-    CHECK (pat::presetName (preset) == "1 1 2 3 3 2", "slice pattern: name");
+    const int preset = 13;   // first slice pattern
+    CHECK (! pat::isRhythm (preset) && pat::presetSliceText (preset) == "1 1 2 3 3 2", "slice pattern: slices");
+    CHECK (pat::presetName (preset).startsWith (pat::groupName (pat::presetGroup (preset))), "slice pattern: named by its group");
     sp.edit ([&] (Project& p) { p.pattern.bars = 1; pat::clearSequence (p); pat::applyPreset (p, preset, rng); });
 
     auto shape = [&]
@@ -154,6 +155,86 @@ static void testSliceStructure()
     sp.edit ([&] (Project& p) { pat::setCellSlice (p, 4, ref); });
     sp.edit ([&] (Project& p) { pat::randomizeSlices (p, rng); });
     CHECK (shape() == "112314", "cells given the same slice stay linked");
+}
+
+static void testPresetLibrary()
+{
+    // saved projects name presets by index: the first 26 keep their place
+    CHECK (pat::presetName (0) == "Four on the Floor" && pat::presetName (12) == "Two Bar Drop", "presets: old rhythm indices");
+    CHECK (pat::presetSliceText (25) == "1 2 3 1 2 3 1 2 3 4 4 5 5 5 5", "presets: old slice pattern indices");
+
+    int rhythms = 0, slicePatterns = 0;
+    bool sorted = true, everyGroupFull = true;
+    for (int f = 0; f < pat::kFeels; ++f)
+    {
+        for (int i : pat::rhythmsOf ((pat::Feel) f))
+            rhythms += pat::isRhythm (i) && pat::presetFeel (i) == (pat::Feel) f ? 1 : 100;
+    }
+    for (int g = 0; g < pat::kSliceGroups; ++g)
+    {
+        const auto list = pat::slicePatternsOf (g);
+        slicePatterns += (int) list.size();
+        everyGroupFull = everyGroupFull && list.size() == 5
+                         && pat::presetName (list.front()) == pat::groupName (g) + " 01";
+        for (size_t i = 1; i < list.size(); ++i)
+            sorted = sorted && pat::presetComplexity (list[i - 1]) <= pat::presetComplexity (list[i]);
+    }
+    CHECK (rhythms + slicePatterns == pat::kPresets && slicePatterns == 40, "presets: every one listed once");
+    CHECK (everyGroupFull, "presets: eight groups of five, numbered by complexity");
+    CHECK (sorted, "presets: slice patterns sorted by complexity");
+    CHECK (pat::presetBars (11) == 2 && pat::presetBars (41) == 1 && pat::presetBars (0) == 1, "presets: own length in bars");
+
+    // a full lap of next visits every preset
+    std::vector<int> seen;
+    for (int i = 0, p = 0; i < pat::kPresets; ++i, p = pat::neighbourPreset (p, 1))
+        seen.push_back (p);
+    std::sort (seen.begin(), seen.end());
+    CHECK (std::unique (seen.begin(), seen.end()) == seen.end() && pat::neighbourPreset (pat::neighbourPreset (5, 1), -1) == 5,
+           "presets: next and previous walk the whole list");
+
+    // triplet presets move the grid to triplets, the rest move it back
+    SharedProject sp;
+    load (sp, 0);
+    juce::Random rng (21);
+    const auto& p = sp.project.pattern;
+    const int shuffle = pat::rhythmsOf (pat::Feel::triplet).front();
+    sp.edit ([&] (Project& pr) { pr.pattern.bars = 1; pat::applyPreset (pr, shuffle, rng); });
+    CHECK (pat::isTripletGrid (p.division) && p.totalSteps() == p.division && wellFormed (sp.project), "triplet preset: triplet grid");
+    sp.edit ([&] (Project& pr) { pat::applyPreset (pr, 41, rng); });   // triplet sixteenths
+    CHECK (p.division == 24 && p.cells.size() == 24, "triplet sixteenths: 1/16T grid");
+    bool tripletOnly = true;
+    for (int i = 0; i < 50; ++i)
+    {
+        sp.edit ([&] (Project& pr) { pat::randomizeAll (pr, rng); });
+        tripletOnly = tripletOnly && pat::isTripletGrid (p.division) && wellFormed (sp.project);
+    }
+    CHECK (tripletOnly, "randomize all keeps a triplet grid");
+    sp.edit ([&] (Project& pr) { pr.pattern.bars = 1; pat::applyPreset (pr, 1, rng); });
+    CHECK (p.division == 16 && p.cells.size() == 8, "straight preset: back to 1/16");
+
+    // Randomize in the panel: about the asked number of hits a bar, every one its own slice
+    bool hitsRight = true;
+    for (int f = 0; f < pat::kFeels; ++f)
+        for (int hits : { 1, 4, 8, 15 })
+        {
+            sp.edit ([&] (Project& pr) { pr.pattern.bars = 2; pat::randomRhythm (pr, (pat::Feel) f, hits, rng); });
+            std::vector<SliceRef> refs;
+            for (auto& c : p.cells) refs.push_back (pat::refOf (sp.project, c));
+            hitsRight = hitsRight && (int) p.cells.size() == 2 * juce::jmin (hits, p.stepsPerBar()) && p.cells.front().start == 0
+                        && (f == 2) == pat::isTripletGrid (p.division) && p.preset == -1 && wellFormed (sp.project);
+        }
+    CHECK (hitsRight, "random rhythm: hits a bar, feel and grid");
+
+    sp.edit ([&] (Project& pr) { pr.pattern.bars = 1; pat::applyPreset (pr, 13, rng); pat::freeSlices (pr, rng); });
+    std::vector<int> pids;
+    for (auto& c : p.cells) pids.push_back (c.pid);
+    std::sort (pids.begin(), pids.end());
+    CHECK (std::unique (pids.begin(), pids.end()) == pids.end() && p.cells.size() == 6, "free: every cell its own slice");
+
+    sp.edit ([&] (Project& pr) { pat::changeDivision (pr, 12); });
+    CHECK (p.division == 12, "1/8T is a grid step");
+    sp.edit ([&] (Project& pr) { pat::changeDivision (pr, 20); });
+    CHECK (p.division == 12, "1/20 is not");
 }
 
 static void testCellOps()
@@ -464,6 +545,7 @@ int main()
     testKeyMatching();
     testRandomise();
     testSliceStructure();
+    testPresetLibrary();
     testCellOps();
     testCutCell();
     testMarkersAndUndo();

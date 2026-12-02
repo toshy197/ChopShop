@@ -169,7 +169,15 @@ int main (int argc, char** argv)
         CHECK (presets != nullptr, "preset picker opens");
         snapshot (*editor, "04_presets");
         if (presets != nullptr)
-            click (*presets, presets->item (0).getCentre().toFloat());   // quarters
+        {
+            click (presets->slicesTab);
+            CHECK (presets->groups[0].isVisible() && ! presets->density.isVisible(), "slice patterns tab");
+            snapshot (*editor, "04a_presets_slices");
+            click (presets->groups[6]);
+            CHECK (presets->section == 6, "a group button jumps to its section");
+            click (presets->rhythmsTab);
+            click (*presets, presets->item (0).getCentre().toFloat());   // four on the floor
+        }
         root.closeOverlay();
         CHECK (cells.size() == 4 && view.pattern.preset == 0, "preset applied");
 
@@ -283,7 +291,7 @@ int main (int argc, char** argv)
             wheel (bar.repeats);
             CHECK (view.pattern.cells[3].pitch == 1 && view.pattern.cells[3].repeats == 2, "wheel: one step per notch");
             wheel (root.sequence.division);
-            CHECK (view.pattern.division == 32, "wheel: the grid moves one step");
+            CHECK (view.pattern.division == 24, "wheel: the grid moves one step (1/16 to 1/16T)");
             notch.deltaY = -0.1f;
             wheel (root.sequence.division);
             wheel (bar.pitch);

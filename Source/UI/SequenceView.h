@@ -636,17 +636,22 @@ struct CellBar : juce::Component
 };
 
 //==============================================================================
-struct RndClearPanel : juce::Component
+// Randomize / Clear: 334 x 350 above the Rnd / Clear button, as the design.
+struct RndClearPanel : Popover
 {
     Context& ctx;
-    Btn fadeIn { "In", {} }, fadeOut { "Out", {} }, everything { "Rnd all", {} }, clearAll { "Clear all", {} },
+    Btn fadeIn, fadeOut, everything { "Rnd all", {} }, clearAll { "Clear all", {} },
         clearSequence { "Clear Sequence", {} };
     std::array<Btn, 5> rnd, clear;
     bool& allowIn;
     bool& allowOut;
 
-    RndClearPanel (Context& c, bool& in, bool& out) : ctx (c), allowIn (in), allowOut (out)
+    RndClearPanel (Context& c, bool& in, bool& out) : Popover ("Randomize / Clear", false), ctx (c), allowIn (in), allowOut (out)
     {
+        fadeIn.glyph = &icons::fadeIn;
+        fadeOut.glyph = &icons::fadeOut;
+        fadeIn.setTooltip ("Rnd makes fades in");
+        fadeOut.setTooltip ("Rnd makes fades out");
         fadeIn.isOn = [this] { return allowIn; };
         fadeOut.isOn = [this] { return allowOut; };
         fadeIn.onClick = [this] { allowIn = ! allowIn; repaint(); };
@@ -671,6 +676,8 @@ struct RndClearPanel : juce::Component
         {
             rnd[i].label = "Rnd";
             clear[i].label = "Clear";
+            sparkle (rnd[i], 21, 22);
+            clear[i].text (10.f, col::soft);
             rnd[i].onClick = [this, f = randomise[i]] { ctx.edit (f); };
             clear[i].onClick = [this, f = wipe[i]] { ctx.edit (f); };
             addAndMakeVisible (rnd[i]);
@@ -679,91 +686,413 @@ struct RndClearPanel : juce::Component
         everything.onClick = [this, randomise] { ctx.edit ([&] (cs::Project& p) { for (int i = 0; i < 4; ++i) randomise[(size_t) i] (p); }); };
         clearAll.onClick = [this] { ctx.edit (pat::clearModifiers); };
         clearSequence.onClick = [this] { ctx.selectedCell = -1; ctx.edit (pat::clearSequence); };
+        sparkle (everything, 14, 16);
+        clearAll.text (10.f, col::soft);
+        clearSequence.text (10.f, col::soft);
         for (auto* comp : std::initializer_list<juce::Component*> { &fadeIn, &fadeOut, &everything, &clearAll, &clearSequence })
             addAndMakeVisible (comp);
     }
 
-    static int rowY (int row) { return 8 + row * 30 + (row >= 4 ? 8 : 0) + (row >= 5 ? 8 : 0); }
+    // "Rnd ✧": the label, then the small sparkle
+    static void sparkle (Btn& b, int left, int right)
+    {
+        b.text (10.f, col::soft);
+        b.glyph = &icons::rndPitch;
+        b.glyphAfter = true;
+        b.glyphScale = 12.f / 16.f;   // the design's text sparkle: about 9 px across, open in the middle
+        b.padLeft = left;
+        b.padRight = right;
+    }
+
+    // rows: four modifiers 42 apart, Everything and Bus FX below dividers
+    static int rowY (int row) { constexpr int y[] { 57, 99, 141, 183, 235, 277 }; return y[row]; }
 
     void paint (juce::Graphics& g) override
     {
-        box (g, getLocalBounds(), col::panel);
+        Popover::paint (g);
         const char* names[] { "Fades", "Gates", "Repeats", "Slice pitch", "Everything", "Bus FX" };
         for (int i = 0; i < 6; ++i)
-            drawText (g, names[i], { 10, rowY (i), 90, 26 }, col::text, 13.f, juce::Justification::centredLeft);
+            drawLabel (g, names[i], { 16, rowY (i), 90, 29 }, col::text, 10.f);
+        g.setColour (juce::Colour (0xff333155));
+        g.fillRect (16, 223, getWidth() - 32, 1);
+        g.fillRect (16, 274, getWidth() - 32, 1);
     }
     void resized() override
     {
-        auto place = [this] (juce::Component& a, juce::Component& b, int row)
+        placeClose (15.f, 16, 18);
+        auto place = [] (juce::Component& a, juce::Component& b, int row)
         {
-            a.setBounds (getWidth() - 140, rowY (row), 66, 26);
-            b.setBounds (getWidth() - 72, rowY (row), 64, 26);
+            a.setBounds (166, rowY (row), 78, 29);
+            b.setBounds (244, rowY (row), 74, 29);
         };
-        fadeIn.setBounds (62, rowY (0), 30, 26);
-        fadeOut.setBounds (94, rowY (0), 34, 26);
+        fadeIn.setBounds (61, rowY (0) + 3, 24, 23);
+        fadeOut.setBounds (89, rowY (0) + 3, 24, 23);
         for (int i = 0; i < 4; ++i) place (rnd[(size_t) i], clear[(size_t) i], i);
         place (everything, clearAll, 4);
         place (rnd[4], clear[4], 5);
-        clearSequence.setBounds (8, rowY (6) + 4, getWidth() - 16, 30);
+        clearSequence.setBounds (16, 316, getWidth() - 32, 25);
     }
 };
 
 //==============================================================================
-struct PresetPanel : juce::Component
+// The design's Patterns panel: Rhythms (by feel) and Slice Patterns (by group) in one scrolling
+// list with section headers. The feel and group buttons jump to their section. Randomize makes a
+// rhythm of about as many hits as the Slices slider says, or picks a pattern of the group in view.
+struct PresetPanel : Popover
 {
     Context& ctx;
-    int hover = -1;
-    std::function<void()> done;
+    Btn randomize { "Randomize", {} }, rhythmsTab { "Rhythms", {} }, slicesTab { "Slice Patterns", {} },
+        sortBox { "Complexity", {} };
+    std::array<Btn, pat::kFeels> feels;
+    std::array<Btn, pat::kSliceGroups> groups;
+    Drag density;
 
-    explicit PresetPanel (Context& c) : ctx (c) {}
+    // kept while the plugin runs, so the panel opens as it was left
+    static inline bool slicesShown = false;
+    static inline float densityValue = 0.5f;      // 8 hits a bar
+    static inline int sortMode = 0;               // complexity, hits, slices
 
-    juce::Rectangle<int> item (int preset) const
+    static constexpr int kRowH = 28, kHeaderH = 24, kFreeH = 33, kListBottom = 404;
+    struct Entry { enum Kind { header, preset, free } kind; int value, y, h; };
+    std::vector<Entry> entries;
+    int contentH = 0, hover = -1, section = 0;
+    float scroll = 0.f;
+    bool draggingBar = false;
+
+    explicit PresetPanel (Context& c) : Popover ("Patterns", false), ctx (c)
     {
-        const bool rhythm = preset < pat::kRhythmPresets;
-        const int row = rhythm ? preset : preset - pat::kRhythmPresets;
-        const int w = getWidth() / 2;
-        return { rhythm ? 0 : w, 24 + row * 24, w, 24 };
-    }
-    int presetAt (juce::Point<int> p) const
-    {
-        for (int i = 0; i < pat::kPresets; ++i)
-            if (item (i).contains (p)) return i;
-        return -1;
-    }
-    void paint (juce::Graphics& g) override
-    {
-        box (g, getLocalBounds(), col::panel);
-        drawText (g, "Rhythms", { 8, 4, 100, 18 }, col::dim, 12.f, juce::Justification::centredLeft);
-        drawText (g, "Slice patterns", { getWidth() / 2 + 8, 4, 140, 18 }, col::dim, 12.f, juce::Justification::centredLeft);
-        for (int i = 0; i < pat::kPresets; ++i)
+        RndClearPanel::sparkle (randomize, 30, 30);
+        randomize.text (11.f, col::soft);
+        randomize.onClick = [this] { randomizeNow(); };
+        randomize.setTooltip ("A new rhythm of the feel in view, or a pattern of the group in view");
+        closeButton.look = Btn::Look::box;
+        closeButton.glyphScale = 8.f / iconSize (icons::close).x;
+
+        rhythmsTab.isOn = [] { return ! slicesShown; };
+        slicesTab.isOn = [] { return slicesShown; };
+        rhythmsTab.onClick = [this] { showTab (false); };
+        slicesTab.onClick = [this] { showTab (true); };
+        for (auto* b : { &rhythmsTab, &slicesTab }) b->text (11.f, col::soft);
+
+        for (int f = 0; f < pat::kFeels; ++f)
         {
-            const auto r = item (i);
-            if (i == hover || i == ctx.view.pattern.preset)
-            {
-                g.setColour (i == hover ? col::line : col::raised);
-                g.fillRect (r);
-            }
-            drawText (g, pat::presetName (i), r.withWidth (120).translated (8, 0), col::text, 11.5f, juce::Justification::centredLeft);
+            auto& b = feels[(size_t) f];
+            b.label = pat::feelName ((pat::Feel) f);
+            b.text (11.f, col::soft);
+            b.isOn = [this, f] { return section == f; };
+            b.onClick = [this, f] { jumpTo (f); };
+        }
+        for (int g = 0; g < pat::kSliceGroups; ++g)
+        {
+            auto& b = groups[(size_t) g];
+            b.label = pat::groupName (g);
+            b.text (10.5f, col::soft);
+            b.isOn = [this, g] { return section == g; };
+            b.onClick = [this, g] { jumpTo (g); };
+        }
 
-            // one picture of the pattern: same colour = same slice
-            cs::Pattern shape;
-            const auto cells = pat::presetCells (i, shape);
-            const float x0 = (float) r.getX() + 134.f, w = (float) r.getWidth() - 142.f;
-            const float step = w / (float) shape.totalSteps();
-            for (auto& c : cells)
+        density.style = Drag::Style::slider;
+        density.name = "Slices";
+        density.def = 0.5f;
+        density.steps = 14;
+        density.get = [] { return densityValue; };
+        density.set = [] (float v, const juce::ModifierKeys&) { densityValue = v; };
+        density.show = [] (float v) { return "Approx. " + juce::String (hitsFor (v)) + (hitsFor (v) == 1 ? " hit" : " hits"); };
+        density.setTooltip ("How many hits a bar Randomize makes");
+
+        sortBox.text (11.f, col::text);
+        sortBox.onClick = [this] { chooseSort(); };
+
+        for (auto* comp : std::initializer_list<juce::Component*> { &randomize, &rhythmsTab, &slicesTab, &density, &sortBox })
+            addAndMakeVisible (comp);
+        for (auto& b : feels) addAndMakeVisible (b);
+        for (auto& b : groups) addAndMakeVisible (b);
+
+        // open where the current pattern is
+        const int current = ctx.view.pattern.preset;
+        if (current >= 0) slicesShown = ! pat::isRhythm (current);
+        build();
+        if (current >= 0) reveal (current);
+    }
+
+    static int hitsFor (float v) { return 1 + juce::roundToInt (v * 14.f); }
+
+    int listTop() const { return slicesShown ? 201 : 178; }
+    int viewH() const   { return kListBottom - listTop(); }
+    float maxScroll() const { return (float) juce::jmax (0, contentH - viewH()); }
+
+    // The order of one group's patterns under the chosen sort; ties keep the complexity order.
+    static std::vector<int> sortedGroup (int g)
+    {
+        auto list = pat::slicePatternsOf (g);
+        if (sortMode == 1)
+            std::stable_sort (list.begin(), list.end(), [] (int a, int b) { return pat::presetHitCount (a) < pat::presetHitCount (b); });
+        else if (sortMode == 2)
+            std::stable_sort (list.begin(), list.end(), [] (int a, int b) { return pat::presetSliceCount (a) < pat::presetSliceCount (b); });
+        return list;
+    }
+
+    void build()
+    {
+        entries.clear();
+        int y = 0;
+        auto add = [&] (Entry::Kind k, int value, int h) { entries.push_back ({ k, value, y, h }); y += h; };
+        if (! slicesShown)
+            for (int f = 0; f < pat::kFeels; ++f)
             {
-                g.setColour (i < pat::kRhythmPresets ? col::accent : sliceColour (0, (float) (c.pid % 6) / 6.f));
-                g.fillRect (x0 + (float) c.start * step, (float) r.getY() + 6.f, juce::jmax (1.f, (float) c.length * step - 1.f), 12.f);
+                add (Entry::header, f, kHeaderH + (f > 0 ? 8 : 0));
+                for (int i : pat::rhythmsOf ((pat::Feel) f)) add (Entry::preset, i, kRowH);
+            }
+        else
+        {
+            add (Entry::free, 0, kFreeH);
+            for (int g = 0; g < pat::kSliceGroups; ++g)
+            {
+                add (Entry::header, g, kHeaderH + (g > 0 ? 8 : 0));
+                for (int i : sortedGroup (g)) add (Entry::preset, i, kRowH);
             }
         }
+        contentH = y + 4;
+        scroll = juce::jlimit (0.f, maxScroll(), scroll);
+        hover = -1;
+        sortBox.label = juce::StringArray { "Complexity", "Hits", "Slices" }[sortMode];
+        resized();
+        followScroll();
     }
-    void mouseMove (const juce::MouseEvent& e) override { hover = presetAt (e.getPosition()); repaint(); }
+
+    void showTab (bool slices)
+    {
+        if (slices == slicesShown) return;
+        slicesShown = slices;
+        scroll = 0.f;
+        build();
+        repaint();
+    }
+
+    void jumpTo (int which)
+    {
+        for (auto& e : entries)
+            if (e.kind == Entry::header && e.value == which)
+                scroll = juce::jlimit (0.f, maxScroll(), (float) e.y);
+        section = which;
+        hover = -1;
+        repaint();
+    }
+
+    // The section whose rows fill the top of the list.
+    void followScroll()
+    {
+        for (auto& e : entries)
+            if (e.kind == Entry::header && (float) e.y <= scroll + 1.f)
+                section = e.value;
+    }
+
+    juce::Rectangle<int> entryBounds (const Entry& e) const
+    {
+        return { 8, listTop() + e.y - juce::roundToInt (scroll), 392, e.h };
+    }
+
+    // Shows the preset's tab and row, and returns the row.
+    juce::Rectangle<int> item (int preset)
+    {
+        const bool slices = ! pat::isRhythm (preset);
+        if (slices != slicesShown) { slicesShown = slices; scroll = 0.f; build(); }
+        for (auto& e : entries)
+            if (e.kind == Entry::preset && e.value == preset)
+            {
+                if ((float) e.y < scroll || (float) (e.y + e.h) > scroll + (float) viewH())
+                {
+                    scroll = juce::jlimit (0.f, maxScroll(), (float) (e.y + e.h - viewH() / 2));
+                    followScroll();
+                    repaint();
+                }
+                return entryBounds (e).withHeight (kRowH - 1);
+            }
+        return {};
+    }
+    void reveal (int preset) { item (preset); }
+
+    int entryAt (juce::Point<int> p) const
+    {
+        if (p.y < listTop() || p.y >= kListBottom || p.x < 8 || p.x >= 400) return -1;
+        for (size_t i = 0; i < entries.size(); ++i)
+            if (entries[i].kind != Entry::header && entryBounds (entries[i]).contains (p)) return (int) i;
+        return -1;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        Popover::paint (g);
+        if (slicesShown)
+            drawLabel (g, "Sort", { 16, 169, 50, 16 }, col::soft, 10.f);
+
+        {
+            juce::Graphics::ScopedSaveState clip (g);
+            g.reduceClipRegion (0, listTop(), getWidth(), viewH());
+            const int current = ctx.view.pattern.preset;
+            for (size_t i = 0; i < entries.size(); ++i)
+            {
+                const auto& e = entries[i];
+                const auto r = entryBounds (e);
+                if (r.getBottom() < listTop() || r.getY() > kListBottom) continue;
+                if (e.kind == Entry::header)
+                {
+                    const auto name = slicesShown ? pat::groupName (e.value) : pat::feelName ((pat::Feel) e.value);
+                    drawLabel (g, name.toUpperCase(), { 16, r.getBottom() - 18, 200, 11 }, col::dim, 9.f,
+                               juce::Justification::centredLeft, Weight::semibold, 0.08f);
+                }
+                else if (e.kind == Entry::free)
+                {
+                    const auto box = r.withHeight (29).toFloat();
+                    rbox (g, box, (int) i == hover ? col::on : col::chosen, juce::Colours::transparentBlack);
+                    drawLabel (g, "Free", { 16, r.getY() + 8, 100, 14 }, col::text, 10.5f, juce::Justification::centredLeft, Weight::semibold);
+                    drawLabel (g, "Any slice, anywhere", { 200, r.getY() + 8, 171, 14 }, col::dim, 9.5f, juce::Justification::centredRight);
+                }
+                else
+                    paintRow (g, e.value, r.withHeight (kRowH - 1), e.value == current, (int) i == hover);
+            }
+        }
+
+        // scroll bar
+        const juce::Rectangle<float> track (405.f, 205.f, 2.f, 191.f);
+        g.setColour (col::lane);
+        g.fillRoundedRectangle (track, 1.f);
+        if (maxScroll() > 0.f)
+        {
+            const float h = juce::jmax (20.f, track.getHeight() * (float) viewH() / (float) contentH);
+            const float y = track.getY() + (track.getHeight() - h) * scroll / maxScroll();
+            g.setColour (col::thumb);
+            g.fillRoundedRectangle (track.withY (y).withHeight (h), 1.f);
+        }
+    }
+
+    void paintRow (juce::Graphics& g, int preset, juce::Rectangle<int> r, bool selected, bool over)
+    {
+        if (selected || over)
+            rbox (g, r.toFloat(), selected ? col::chosen : col::panel.brighter (0.06f), juce::Colours::transparentBlack);
+        drawLabel (g, pat::presetName (preset), { 16, r.getY() + 7, 220, 13 }, selected ? col::text : col::soft, 10.f);
+
+        // the hits on the preset's own length; slice patterns colour each slice
+        static const juce::Colour palette[] { col::accent, juce::Colour (0xff5fe0ff), juce::Colour (0xff9d7bff),
+                                              juce::Colour (0xffff6fb5), juce::Colour (0xff6a84ff) };
+        cs::Pattern shape;
+        shape.division = pat::presetDivision (preset);
+        shape.bars = pat::presetBars (preset);
+        const auto cells = pat::presetCells (preset, shape);
+        const float x0 = 254.f, w = 132.f, step = w / (float) shape.totalSteps();
+        const bool rhythm = pat::isRhythm (preset);
+        for (auto& c : cells)
+        {
+            g.setColour (rhythm ? col::accent : palette[c.pid % 5]);
+            g.fillRoundedRectangle (x0 + (float) c.start * step, (float) r.getY() + 13.f,
+                                    juce::jmax (1.5f, (float) c.length * step - 2.f), 5.f, 2.5f);
+        }
+    }
+
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (slicesShown)
+            drawIconAt (g, icons::chevronDown, { 309.f, 176.f }, col::soft, 10.f / iconSize (icons::chevronDown).x);
+    }
+
+    void resized() override
+    {
+        randomize.setBounds (240, 10, 132, 28);
+        closeButton.setBounds (380, 10, 25, 28);
+        rhythmsTab.setBounds (16, 52, 189, 30);
+        slicesTab.setBounds (211, 52, 189, 30);
+        for (int f = 0; f < pat::kFeels; ++f)
+        {
+            feels[(size_t) f].setBounds (16 + 130 * f, 94, 124, 27);
+            feels[(size_t) f].setVisible (! slicesShown);
+        }
+        for (int g = 0; g < pat::kSliceGroups; ++g)
+        {
+            groups[(size_t) g].setBounds (16 + 97 * (g % 4), 94 + 31 * (g / 4), 91, 25);
+            groups[(size_t) g].setVisible (slicesShown);
+        }
+        density.setBounds (16, 137, 384, 32);
+        density.setVisible (! slicesShown);
+        sortBox.setBounds (80, 162, 320, 28);
+        sortBox.setVisible (slicesShown);
+    }
+
+    void chooseSort()
+    {
+        juce::PopupMenu m;
+        const char* names[] { "Complexity", "Hits", "Slices" };
+        for (int i = 0; i < 3; ++i) m.addItem (i + 1, names[i], true, i == sortMode);
+        const juce::Component::SafePointer<PresetPanel> self (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&sortBox), [self] (int r)
+        {
+            if (self == nullptr || r <= 0) return;
+            sortMode = r - 1;
+            self->build();
+            self->repaint();
+        });
+    }
+
+    void randomizeNow()
+    {
+        auto& rng = ctx.proc.random();
+        if (! slicesShown)
+        {
+            const auto feel = (pat::Feel) section;
+            const int hits = hitsFor (densityValue);
+            ctx.edit ([feel, hits, &rng] (cs::Project& p) { pat::randomRhythm (p, feel, hits, rng); });
+        }
+        else
+        {
+            auto list = pat::slicePatternsOf (section);
+            list.erase (std::remove (list.begin(), list.end(), ctx.view.pattern.preset), list.end());
+            const int preset = list[(size_t) rng.nextInt ((int) list.size())];
+            ctx.edit ([preset, &rng] (cs::Project& p) { pat::applyPreset (p, preset, rng); });
+            reveal (preset);
+        }
+        repaint();
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        const int i = entryAt (e.getPosition());
+        if (i != hover) { hover = i; repaint(); }
+    }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        draggingBar = e.x >= 398 && e.y >= 200 && e.y < kListBottom && maxScroll() > 0.f;
+        if (draggingBar) mouseDrag (e);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! draggingBar) return;
+        scroll = juce::jlimit (0.f, maxScroll(), ((float) e.y - 205.f) / 191.f * (float) contentH - (float) viewH() * 0.5f);
+        followScroll();
+        repaint();
+    }
     void mouseUp (const juce::MouseEvent& e) override
     {
-        const int i = presetAt (e.getPosition());
+        if (draggingBar) { draggingBar = false; return; }
+        const int i = entryAt (e.getPosition());
         if (i < 0) return;
-        ctx.edit ([this, i] (cs::Project& p) { pat::applyPreset (p, i, ctx.proc.random()); });
-        if (done) done();
+        auto& rng = ctx.proc.random();
+        const auto& entry = entries[(size_t) i];
+        if (entry.kind == Entry::free)
+            ctx.edit ([&rng] (cs::Project& p) { pat::freeSlices (p, rng); });
+        else
+        {
+            const int preset = entry.value;
+            ctx.edit ([preset, &rng] (cs::Project& p) { pat::applyPreset (p, preset, rng); });
+        }
+        repaint();
+    }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        if (e.y < listTop() - 4) return;
+        scroll = juce::jlimit (0.f, maxScroll(), scroll - w.deltaY * 240.f);
+        followScroll();
+        hover = entryAt (e.getPosition());
+        repaint();
     }
 };
 
@@ -805,7 +1134,11 @@ struct SequenceView : juce::Component
         choose.onClick = [this] { if (openPresets) openPresets(); };
         previous.onClick = [this] { applyPreset (-1); };
         next.onClick = [this] { applyPreset (1); };
-        random.onClick = [this] { applyPreset (1 + ctx.proc.random().nextInt (pat::kPresets - 1)); };
+        random.onClick = [this]
+        {
+            auto& rng = ctx.proc.random();
+            ctx.edit ([&rng] (cs::Project& p) { pat::applyPreset (p, pat::randomPreset (p, rng), rng); });
+        };
         random.setTooltip ("Random pattern");
         previous.setTooltip ("Previous pattern");
         next.setTooltip ("Next pattern");
@@ -833,14 +1166,21 @@ struct SequenceView : juce::Component
         swing.begin = [this] { ctx.beginGesture(); };
         swing.set = [this] (float v, const juce::ModifierKeys&) { ctx.gestureEdit ([v] (cs::Project& p) { p.pattern.swing = v; }); };
 
-        division.def = 2.f / 3.f;
-        division.pixels = 90.f;
-        division.steps = 3;
-        division.get = [this] { const int d = ctx.view.pattern.division; return (d >= 32 ? 3.f : d >= 16 ? 2.f : d >= 8 ? 1.f : 0.f) / 3.f; };
-        division.show = [] (float v) { return "1/" + juce::String (4 << juce::roundToInt (v * 3.f)); };
+        // 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32
+        static constexpr int grids[] { 4, 8, 12, 16, 24, 32 };
+        static constexpr const char* gridNames[] { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+        division.def = 3.f / 5.f;
+        division.pixels = 120.f;
+        division.steps = 5;
+        division.get = [this]
+        {
+            const auto* at = std::find (std::begin (grids), std::end (grids), ctx.view.pattern.division);
+            return (float) (at == std::end (grids) ? 3 : at - std::begin (grids)) / 5.f;
+        };
+        division.show = [] (float v) { return juce::String (gridNames[juce::roundToInt (v * 5.f)]); };
         division.set = [this] (float v, const juce::ModifierKeys&)
         {
-            const int d = 4 << juce::roundToInt (v * 3.f);
+            const int d = grids[juce::roundToInt (v * 5.f)];
             if (d != ctx.view.pattern.division) ctx.edit ([d] (cs::Project& p) { pat::changeDivision (p, d); });
         };
         division.setTooltip ("Grid step");
@@ -891,9 +1231,8 @@ struct SequenceView : juce::Component
 
     void applyPreset (int delta)
     {
-        const int current = ctx.view.pattern.preset;
-        const int next_ = current < 0 ? (delta > 0 ? delta - 1 : pat::kPresets - 1)
-                                      : ((current + delta) % pat::kPresets + pat::kPresets) % pat::kPresets;
+        // in the Patterns panel's order
+        const int next_ = pat::neighbourPreset (ctx.view.pattern.preset, delta);
         ctx.edit ([this, next_] (cs::Project& p) { pat::applyPreset (p, next_, ctx.proc.random()); });
     }
 
