@@ -37,6 +37,9 @@ Choices that the specification and the design file do not settle. They may diffe
 - Icons are the design file's SVG exports. Strokes keep their pixel width when an icon is drawn smaller or larger, as the design's icons do at their different sizes.
 - The "Drum" toggle in slice settings is drawn as in the design but disabled; what it should do is unknown (owner's choice, 2026-12-02).
 - The library has no tags (owner's choice, 2026-12-02).
+- The Keyboard and Effects tabs use the design's lower panel from y 520, so the circles and the Performance knobs stay in view on every tab.
+- The shaper has five knobs (Rate, Depth, Smooth, Phase, Mix); they sit in one row above its curve, where the design draws four.
+- An effect's type menu ends with *Remove effect*, which empties the slot; the design shows no way to remove one.
 
 ## Patterns (1.1)
 

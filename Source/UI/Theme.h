@@ -12,8 +12,8 @@ namespace ui
 {
 constexpr int kWidth = 1280, kHeight = 760;
 constexpr int kStageTop = 100;                 // the circles start below the top bar
-constexpr int kPanelTop = 520;                 // the lower panel on the Sequence tab
-constexpr int kTallPanelTop = 462;             // ... on the Keyboard and Effects tabs and in loop settings
+constexpr int kPanelTop = 520;                 // the lower panel on every tab
+constexpr int kTallPanelTop = 462;             // ... in loop settings
 constexpr int kBarTop = 716;                   // the footer
 
 namespace col
@@ -328,7 +328,8 @@ struct Drag : juce::Component, juce::SettableTooltipClient
     // knob: the older small knob. macro: the design's disc with an arc, an icon, name and value.
     // dial: the design's small ring with an icon (Pitch, Out), name and a line under it.
     // slider: the design's popover slider: name and value on a line, a 5 px track under them.
-    enum class Style { knob, box, bar, macro, dial, slider };
+    // mini: the design's small effect knob, a disc of `disc` px with a tick, name and value under it.
+    enum class Style { knob, box, bar, macro, dial, slider, mini };
 
     Style style = Style::box;
     juce::String name;
@@ -345,6 +346,7 @@ struct Drag : juce::Component, juce::SettableTooltipClient
     bool centred = false;             // knob, macro: the arc grows from the middle
     bool frame = true;                // box: the border
     float points = 11.f;              // box: text size
+    float disc = 19.f;                // mini: the knob's size
     bool over = false, held = false;
 
     void paint (juce::Graphics& g) override
@@ -383,6 +385,20 @@ struct Drag : juce::Component, juce::SettableTooltipClient
             const float x = juce::jlimit (3.f, track.getRight() - 3.f, track.getWidth() * v);
             g.setColour (over || held ? juce::Colours::white : col::text);
             g.fillRoundedRectangle (juce::Rectangle<float> (6.f, 13.f).withCentre ({ x, track.getCentreY() }), 2.f);
+            return;
+        }
+        if (style == Style::mini)
+        {
+            const juce::Point<float> c ((float) getWidth() * 0.5f, disc * 0.5f);
+            g.setColour (juce::Colour (0xff1b1930));
+            g.fillEllipse (juce::Rectangle<float> (disc, disc).withCentre (c));
+            g.setColour (over || held ? col::accent : juce::Colour (0xff57537f));
+            g.drawEllipse (juce::Rectangle<float> (disc - 1.f, disc - 1.f).withCentre (c), 1.f);
+            const float angle = -2.36f + 4.72f * v, s = std::sin (angle), k = -std::cos (angle);
+            g.setColour (col::text);
+            g.drawLine (c.x + s * disc * 0.12f, c.y + k * disc * 0.12f, c.x + s * (disc * 0.5f - 3.f), c.y + k * (disc * 0.5f - 3.f), 1.5f);
+            drawLabel (g, name, { 0, (int) disc + 3, getWidth(), 13 }, col::text, 10.f, juce::Justification::centred);
+            drawLabel (g, value, { 0, (int) disc + 15, getWidth(), 13 }, col::soft, 10.f, juce::Justification::centred);
             return;
         }
         if (style == Style::dial)

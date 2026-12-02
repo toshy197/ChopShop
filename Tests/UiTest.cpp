@@ -624,15 +624,26 @@ int main (int argc, char** argv)
         click (root.tabs[2]);
         CHECK (root.effects.isVisible(), "effects tab");
         auto& fx = root.effects;
-        fx.slots[0]->type.setSelectedId ((int) FxType::Dynamics + 1, juce::sendNotificationSync);
-        fx.slots[1]->type.setSelectedId ((int) FxType::Filter + 1, juce::sendNotificationSync);
-        fx.slots[2]->type.setSelectedId ((int) FxType::Shaper + 1, juce::sendNotificationSync);
+        {
+            auto& empty = *fx.slots[3];
+            CHECK (view.chains[2].slots[3].type == FxType::None && ! empty.picks[0].isVisible(), "an empty slot");
+            click (empty, { 139.f, 150.f });
+            CHECK (empty.picking && empty.picks[0].isVisible(), "+ Add effect opens the picker");
+            snapshot (*editor, "13a_effects_picker");
+            click (empty.picks[(size_t) FxType::Glitch - 1]);
+            CHECK (view.chains[2].slots[3].type == FxType::Glitch && ! empty.picking && empty.type.isVisible(), "the picker adds the effect");
+            empty.chooseType (FxType::None);
+            CHECK (view.chains[2].slots[3].type == FxType::None, "remove an effect");
+        }
+        fx.slots[0]->chooseType (FxType::Dynamics);
+        fx.slots[1]->chooseType (FxType::Filter);
+        fx.slots[2]->chooseType (FxType::Shaper);
         CHECK (view.chains[2].slots[0].type == FxType::Dynamics && view.chains[2].slots[2].type == FxType::Shaper, "choose effects");
-        fx.slots[0]->mode.setSelectedId (4, juce::sendNotificationSync);
+        fx.slots[0]->chooseMode (3);
         CHECK (view.chains[2].slots[0].mode == 3 && juce::String (fx.slots[0]->knobs[0].name) == "Depth", "OTT mode swaps the knobs");
         fx.move (0, 1);
         CHECK (view.chains[2].slots[0].type == FxType::Filter && view.chains[2].slots[1].type == FxType::Dynamics, "reorder slots");
-        fx.slots[2]->mode.setSelectedId (fxModeCount (FxType::Shaper), juce::sendNotificationSync);
+        fx.slots[2]->chooseMode (fxModeCount (FxType::Shaper) - 1);
         auto& curve = fx.slots[2]->curve;
         const auto points = view.chains[2].slots[2].points.size();
         click (curve, curve.toScreen ({ 0.5f, 0.2f }));

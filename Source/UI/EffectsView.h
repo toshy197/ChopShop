@@ -48,7 +48,12 @@ struct CurveEditor : juce::Component
 
     void paint (juce::Graphics& g) override
     {
-        box (g, getLocalBounds(), col::space);
+        // as the design: a dark field with a 4 x 3 grid, the curve, pink points
+        const auto r = getLocalBounds().toFloat();
+        rbox (g, r, col::lane, col::line, 3.f);
+        g.setColour (juce::Colour (0xff2b2946));
+        for (int i = 1; i < 4; ++i) g.fillRect (r.getX() + r.getWidth() * (float) i / 4.f, r.getY() + 1.f, 1.f, r.getHeight() - 2.f);
+        for (int i = 1; i < 3; ++i) g.fillRect (r.getX() + 1.f, r.getY() + r.getHeight() * (float) i / 3.f, r.getWidth() - 2.f, 1.f);
         const auto& pts = points();
         if (pts.empty()) return;
         juce::Path path;
@@ -57,9 +62,9 @@ struct CurveEditor : juce::Component
         path.lineTo (toScreen ({ 1.f, pts.back().y }));
         g.setColour (col::accent);
         g.strokePath (path, juce::PathStrokeType (1.5f));
-        if (editable())
-            for (auto& p : pts)
-                g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (toScreen (p)));
+        g.setColour (col::warn);
+        for (auto& p : pts)
+            g.fillEllipse (juce::Rectangle<float> (editable() ? 5.f : 4.f, editable() ? 5.f : 4.f).withCentre (toScreen (p)));
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -94,48 +99,66 @@ struct CurveEditor : juce::Component
 };
 
 //==============================================================================
+// The design's on / off switch of an effect: a 28 x 14 pill.
+struct FxSwitch : Btn
+{
+    void paint (juce::Graphics& g) override
+    {
+        const bool on = isOn && isOn();
+        const auto r = getLocalBounds().toFloat();
+        g.setColour (on ? col::accent : col::line);
+        g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+        g.setColour (on ? juce::Colours::white : (isMouseOver() ? col::soft : col::dim));
+        g.fillEllipse (juce::Rectangle<float> (10.f, 10.f).withCentre ({ on ? r.getRight() - 7.f : r.getX() + 7.f, r.getCentreY() }));
+    }
+};
+
+//==============================================================================
+// One effect slot as a card (docs/ui-layout.md, Effects tab). An empty card offers "+ Add effect",
+// which turns it into a picker of the eight effects. Drag the card's top row onto another to reorder.
 struct FxSlotView : juce::Component
 {
     Context& ctx;
     int& chain;
     const int slot;
-    juce::ComboBox type, mode;
-    Btn on { "On", {} };
+    Btn type, mode;
+    FxSwitch on;
+    std::array<Btn, cs::kFxTypes - 1> picks;      // every effect but None
     std::array<Drag, cs::kFxParams> knobs;
     CurveEditor curve;
-    bool refreshing = false;
+    bool picking = false;
 
     FxSlotView (Context& c, int& chainRef, int index) : ctx (c), chain (chainRef), slot (index), curve (c)
     {
-        for (int t = 0; t < cs::kFxTypes; ++t)
-            type.addItem (cs::fxName ((cs::FxType) t), t + 1);
-        type.onChange = [this]
-        {
-            if (refreshing) return;
-            const auto t = (cs::FxType) (type.getSelectedId() - 1);
-            editSlot ([&] (cs::FxSlot& s) { s = cs::defaultSlot (t, 0, chain < 2); });
-        };
-        mode.onChange = [this]
-        {
-            if (refreshing) return;
-            const int m = mode.getSelectedId() - 1;
-            editSlot ([&] (cs::FxSlot& s)
-            {
-                // keep the knobs when both modes share them
-                const bool sameKnobs = juce::String (cs::fxInfo (s.type, s.mode).params[0].name) == cs::fxInfo (s.type, m).params[0].name;
-                if (sameKnobs) s.mode = m;
-                else s = cs::defaultSlot (s.type, m, chain < 2);
-            });
-        };
+        type.look = Btn::Look::bare;
+        type.text (11.f, col::text);
+        type.glyph = &icons::chevronDown;
+        type.glyphAfter = true;
+        type.glyphScale = 10.f / iconSize (icons::chevronDown).x;
+        type.padLeft = 12;
+        type.padRight = 14;
+        type.onClick = [this] { chooseTypeMenu(); };
+        mode.text (10.5f, col::soft);
+        mode.onClick = [this] { chooseModeMenu(); };
         on.isOn = [this] { return fx().on; };
         on.onClick = [this] { editSlot ([] (cs::FxSlot& s) { s.on = ! s.on; }); };
+        on.setTooltip ("Effect on / off");
+
+        for (int t = 1; t < cs::kFxTypes; ++t)
+        {
+            auto& b = picks[(size_t) t - 1];
+            b.label = cs::fxName ((cs::FxType) t);
+            b.text (10.5f, col::soft);
+            b.onClick = [this, t] { chooseType ((cs::FxType) t); };
+            addChildComponent (b);
+        }
 
         for (int i = 0; i < cs::kFxParams; ++i)
         {
             auto& k = knobs[(size_t) i];
-            k.style = Drag::Style::knob;
+            k.style = Drag::Style::mini;
             k.get = [this, i] { return fx().p[(size_t) i]; };
-            k.show = [this, i] (float v) { return cs::fxValueText (fx().type, fx().mode, i, v); };
+            k.show = [this, i] (float v) { return cs::fxValueText (fx().type, fx().mode, i, v).replace (" %", "%"); };
             k.begin = [this] { ctx.beginGesture(); };
             k.set = [this, i] (float v, const juce::ModifierKeys&)
             {
@@ -144,13 +167,14 @@ struct FxSlotView : juce::Component
             };
             addChildComponent (k);
         }
-        addAndMakeVisible (type);
-        addAndMakeVisible (mode);
-        addAndMakeVisible (on);
+        addChildComponent (type);
+        addChildComponent (mode);
+        addChildComponent (on);
         addChildComponent (curve);
     }
 
     const cs::FxSlot& fx() const { return ctx.view.chains[(size_t) chain].slots[(size_t) slot]; }
+    bool used() const            { return fx().type != cs::FxType::None; }
 
     void editSlot (const std::function<void (cs::FxSlot&)>& fn)
     {
@@ -158,18 +182,60 @@ struct FxSlotView : juce::Component
         ctx.edit ([&] (cs::Project& p) { fn (p.chains[(size_t) c].slots[(size_t) s]); });
     }
 
+    // A new effect with its defaults; None empties the slot.
+    void chooseType (cs::FxType t)
+    {
+        picking = false;
+        const bool wet = chain < 2;
+        editSlot ([t, wet] (cs::FxSlot& s) { s = cs::defaultSlot (t, 0, wet); });
+        refresh();
+    }
+    void chooseMode (int m)
+    {
+        const bool wet = chain < 2;
+        editSlot ([m, wet] (cs::FxSlot& s)
+        {
+            // keep the knobs when both modes share them
+            const bool sameKnobs = juce::String (cs::fxInfo (s.type, s.mode).params[0].name) == cs::fxInfo (s.type, m).params[0].name;
+            if (sameKnobs) s.mode = m;
+            else s = cs::defaultSlot (s.type, m, wet);
+        });
+        refresh();
+    }
+
+    void chooseTypeMenu()
+    {
+        juce::PopupMenu m;
+        for (int t = 1; t < cs::kFxTypes; ++t) m.addItem (t + 1, cs::fxName ((cs::FxType) t), true, (int) fx().type == t);
+        m.addSeparator();
+        m.addItem (1, "Remove effect");
+        const juce::Component::SafePointer<FxSlotView> self (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&type), [self] (int r)
+        {
+            if (self != nullptr && r > 0) self->chooseType ((cs::FxType) (r - 1));
+        });
+    }
+    void chooseModeMenu()
+    {
+        juce::PopupMenu m;
+        for (int i = 0; i < cs::fxModeCount (fx().type); ++i) m.addItem (i + 1, cs::fxInfo (fx().type, i).name, true, fx().mode == i);
+        const juce::Component::SafePointer<FxSlotView> self (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&mode), [self] (int r)
+        {
+            if (self != nullptr && r > 0) self->chooseMode (r - 1);
+        });
+    }
+
     void refresh()
     {
-        refreshing = true;
         const auto& f = fx();
-        const bool used = f.type != cs::FxType::None;
-        type.setSelectedId ((int) f.type + 1, juce::dontSendNotification);
-        mode.clear (juce::dontSendNotification);
-        for (int m = 0; used && m < cs::fxModeCount (f.type); ++m)
-            mode.addItem (cs::fxInfo (f.type, m).name, m + 1);
-        mode.setSelectedId (f.mode + 1, juce::dontSendNotification);
-        mode.setVisible (used);
-        on.setVisible (used);
+        const bool has = used();
+        if (has) picking = false;
+        type.label = cs::fxName (f.type);
+        mode.label = has ? juce::String (cs::fxInfo (f.type, f.mode).name) : juce::String();
+        for (auto* b : { &type, &mode }) b->setVisible (has);
+        on.setVisible (has);
+        for (auto& b : picks) b.setVisible (picking);
 
         const auto& info = cs::fxInfo (f.type, f.mode);
         const bool shaper = f.type == cs::FxType::Shaper;
@@ -178,45 +244,71 @@ struct FxSlotView : juce::Component
         {
             auto& k = knobs[(size_t) i];
             const auto& pi = info.params[(size_t) i];
-            k.setVisible (used && pi.name != nullptr);
+            k.setVisible (has && pi.name != nullptr);
             if (! k.isVisible()) continue;
             k.name = pi.name;
             k.def = pi.def;
-            const int w = getWidth() / 4;
-            const int h = shaper ? 54 : 70;
-            k.setBounds ((shown % 4) * w, 62 + (shown / 4) * h, w, h);
+            // two rows of four, 67 apart; the shaper's five in one row over its curve
+            if (shaper) k.setBounds (9 + 52 * shown, 65, 52, 48);
+            else        k.setBounds (5 + 67 * (shown % 4), 65 + 54 * (shown / 4), 67, 48);
             ++shown;
             k.repaint();
         }
         curve.chain = chain;
         curve.slot = slot;
         curve.setVisible (shaper);
-        curve.setBounds (8, 62 + 2 * 54 + 4, getWidth() - 16, juce::jmax (20, getHeight() - (62 + 2 * 54 + 4) - 8));
         curve.repaint();
-        refreshing = false;
         on.repaint();
         repaint();
     }
 
     void resized() override
     {
-        type.setBounds (26, 6, getWidth() - 82, 24);
-        on.setBounds (getWidth() - 48, 6, 40, 24);
-        mode.setBounds (26, 34, getWidth() - 34, 24);
-    }
-    void paint (juce::Graphics& g) override
-    {
-        box (g, getLocalBounds(), col::panel);
-        drawText (g, "::" , { 4, 6, 20, 24 }, col::accent, 14.f);
-        drawText (g, juce::String (slot + 1), { 4, 34, 20, 24 }, col::dim, 12.f);
-        if (fx().type == cs::FxType::None)
-            drawText (g, "empty slot", getLocalBounds(), col::dim, 12.f);
+        type.setBounds (51, 5, 170, 23);
+        on.setBounds (237, 10, 28, 14);
+        mode.setBounds (9, 36, 260, 22);
+        curve.setBounds (13, 120, 252, 43);
+        for (int i = 0; i < (int) picks.size(); ++i)
+            picks[(size_t) i].setBounds (10 + 132 * (i % 2), 40 + 31 * (i / 2), 126, 25);
     }
 
+    void paint (juce::Graphics& g) override
+    {
+        rbox (g, getLocalBounds().toFloat(), col::panel, juce::Colour (0xff3a3760), 6.f);
+        g.setColour (col::dim);   // the grip: two columns of three dots
+        for (int i = 0; i < 6; ++i)
+            g.fillEllipse (11.f + 4.f * (float) (i % 2), 10.f + 4.f * (float) (i / 2), 2.f, 2.f);
+        drawLabel (g, juce::String (slot + 1).paddedLeft ('0', 2), { 27, 8, 22, 14 }, col::dim, 10.f);
+        if (used())
+            rbox (g, type.getBounds().toFloat(), juce::Colour (0xff221f3a), juce::Colours::transparentBlack, 4.f);
+        else if (picking)
+            drawLabel (g, "Add effect", { 96, 9, 120, 16 }, col::text, 10.5f, juce::Justification::centredLeft, Weight::semibold);
+        else
+        {
+            drawLabel (g, "+ Add effect", { 0, 76, getWidth(), 16 }, col::soft, 11.f, juce::Justification::centred);
+            drawLabel (g, "Empty slot", { 0, 98, getWidth(), 14 }, col::dim, 9.5f, juce::Justification::centred);
+        }
+    }
+    // the mode's chevron, just after its name
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (! used()) return;
+        const auto r = mode.getBounds().toFloat();
+        const float w = juce::GlyphArrangement::getStringWidth (pt (10.5f), mode.label);
+        drawIconAt (g, icons::chevronDown, { r.getCentreX() + w * 0.5f + 9.f, r.getCentreY() + 1.f }, col::soft,
+                    8.f / iconSize (icons::chevronDown).x);
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (used() || e.getDistanceFromDragStart() > 6) return;
+        picking = ! picking;   // an empty card opens the picker; a click beside its buttons closes it
+        refresh();
+    }
     void mouseDrag (const juce::MouseEvent& e) override
     {
         auto* dnd = juce::DragAndDropContainer::findParentDragContainerFor (this);
-        if (dnd != nullptr && ! dnd->isDragAndDropActive() && e.getDistanceFromDragStart() > 6 && e.getMouseDownY() < 62)
+        if (dnd != nullptr && ! dnd->isDragAndDropActive() && e.getDistanceFromDragStart() > 6 && e.getMouseDownY() < 32)
             dnd->startDragging ("fx:" + juce::String (slot), this);
     }
 };
@@ -237,21 +329,28 @@ struct EffectsView : juce::Component, juce::DragAndDropTarget
         {
             auto& t = tabs[(size_t) i];
             t.label = names[i];
+            t.text (10.5f, col::soft);
             t.isOn = [this, i] { return chain == i; };
-            t.onClick = [this, i] { chain = i; refresh(); };
+            t.onClick = [this, i] { chain = i; for (auto& s : slots) s->picking = false; refresh(); };
             addAndMakeVisible (t);
         }
-        level.style = Drag::Style::knob;
+        level.style = Drag::Style::mini;
+        level.disc = 26.f;
         level.name = "Level";
         level.def = 0.5f;
         level.get = [this] { return ctx.view.chains[(size_t) chain].level * 0.5f; };
-        level.show = [] (float v) { return juce::String (juce::roundToInt (v * 200.f)) + " %"; };
+        level.show = [] (float v)
+        {
+            const float gain = v * 2.f;
+            return gain <= 0.001f ? juce::String ("-inf dB") : juce::String (juce::Decibels::gainToDecibels (gain), 1) + " dB";
+        };
         level.begin = [this] { ctx.beginGesture(); };
         level.set = [this] (float v, const juce::ModifierKeys&)
         {
             const int i = chain;
             ctx.gestureEdit ([i, v] (cs::Project& p) { p.chains[(size_t) i].level = v * 2.f; });
         };
+        level.setTooltip ("Chain level");
         addAndMakeVisible (level);
         for (int i = 0; i < cs::kFxSlots; ++i)
         {
@@ -270,15 +369,15 @@ struct EffectsView : juce::Component, juce::DragAndDropTarget
 
     void resized() override
     {
-        auto r = getLocalBounds();
-        auto side = r.removeFromLeft (104).reduced (8);
-        for (auto& t : tabs) t.setBounds (side.removeFromTop (28).reduced (0, 2));
-        side.removeFromTop (12);
-        level.setBounds (side.removeFromTop (76));
-        const int w = r.getWidth() / cs::kFxSlots;
-        for (auto& s : slots) s->setBounds (r.removeFromLeft (w).reduced (3, 4));
+        for (int i = 0; i < cs::kChains; ++i) tabs[(size_t) i].setBounds (16, 10 + 29 * i, 96, 25);
+        level.setBounds (24, 105, 82, 58);
+        for (int i = 0; i < cs::kFxSlots; ++i) slots[(size_t) i]->setBounds (128 + 286 * i, 10, 278, 176);
     }
-    void paint (juce::Graphics& g) override { box (g, getLocalBounds(), col::space); }
+    void paint (juce::Graphics& g) override
+    {
+        drawLabel (g, chain < 2 ? "WET CHAIN" : "OUTPUT", { 16, 167, 96, 12 }, col::faint, 8.5f, juce::Justification::centred,
+                   Weight::semibold, 0.08f);
+    }
 
     bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("fx:"); }
     void itemDropped (const SourceDetails& d) override

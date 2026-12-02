@@ -135,7 +135,7 @@ void Root::refresh()
     sequence.setVisible (! editing && tab == Tab::sequence);
     keyboard.setVisible (! editing && tab == Tab::keyboard);
     effects.setVisible (! editing && tab == Tab::effects);
-    macros.setVisible (! editing && tab == Tab::sequence);
+    macros.setVisible (! editing);   // on every tab, as the design
     info.setVisible (! editing);
 
     // between the loop column on the left and the macro knobs on the right; left of the loop panel

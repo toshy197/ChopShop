@@ -126,7 +126,7 @@ struct Root : juce::Component, juce::DragAndDropContainer, juce::FileDragAndDrop
     Btn undo { "Undo", {} }, redo { "Redo", {} }, clear { "Clear All", {} };
     std::unique_ptr<Overlay> overlay;
 
-    int panelTop() const { return tab == Tab::sequence && ctx.selectedLoop < 0 ? kPanelTop : kTallPanelTop; }
+    int panelTop() const { return ctx.selectedLoop < 0 ? kPanelTop : kTallPanelTop; }
 
     explicit Root (ChopShopProcessor& p);
 

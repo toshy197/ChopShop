@@ -1,9 +1,9 @@
 #pragma once
 
 // The Keyboard tab: every MIDI note, C0..G10 (named as FL Studio does: C5 is middle C), four
-// octaves at a time. The thin bar above the keys shows all 128 notes and the open window: click
-// it, use < >, or turn the wheel over the keys to move. The strip at the top shows the slice of
-// the key under the mouse, or of the last key played.
+// octaves at a time. The row of cells above the keys is all 128 notes with the open window: click
+// it, use the arrows, or turn the wheel over the keys to move. The line at the top shows the slice of the
+// key under the mouse, or of the last key played. Layout as the design file (docs/ui-layout.md).
 #include "Theme.h"
 #include "../Core/Patterns.h"
 #include <bitset>
@@ -14,9 +14,15 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
 {
     static constexpr int kShown = 48;          // four octaves
     static constexpr int kMaxFirst = 84;       // the last window, C7 up, runs past G10: those keys stay blank
+    static constexpr float kKeysX = 16.f, kKeysY = 66.f, kWhiteStep = 1248.f / 28.f, kWhiteW = 43.6f, kWhiteH = 122.f;
+    static constexpr float kBlackW = 27.f, kBlackH = 73.f;
+    static constexpr float kCellsX = 51.f, kCellsY = 46.f, kCellStep = 9.1875f, kCellW = 7.6f, kCellH = 10.f;
+
+    inline static const juce::Colour whiteKey { 0xff23213a }, whiteEdge { 0xff343155 }, blackEdge { 0xff343256 },
+                                      emptyCell { 0xff1e1c30 }, track { 0xff423f6b };
 
     Context& ctx;
-    Btn shuffle { "Randomize keys", {} }, reset { "Reset keys", {} }, lower { "<", {} }, higher { ">", {} };
+    Btn shuffle { "Randomize keys", {} }, reset { "Reset keys", {} }, lower, higher;
     int firstKey = cs::kRootNote;              // MIDI note of the window's first key, always a C
     int pressed = -1, dropKey = -1, hoverKey = -1, lastKey = -1;
     bool draggingBar = false;
@@ -26,6 +32,18 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
     {
         shuffle.onClick = [this] { ctx.edit ([this] (cs::Project& p) { cs::patterns::randomizeKeys (p, ctx.proc.random()); }); };
         reset.onClick = [this] { ctx.edit (cs::patterns::assignDefaultKeys); };
+        shuffle.glyph = &icons::dice;
+        reset.glyph = &icons::refresh;
+        for (auto* b : { &shuffle, &reset })
+        {
+            b->text (11.f, col::text);
+            b->glyphScale = 14.f / iconSize (*b->glyph).x;
+            b->padLeft = 10;
+        }
+        lower.label = juce::String::fromUTF8 ("\xe2\x80\xb9");
+        higher.label = juce::String::fromUTF8 ("\xe2\x80\xba");
+        lower.text (10.f, col::soft);
+        higher.text (10.f, col::soft);
         lower.onClick = [this] { setFirstKey (firstKey - 12); };
         higher.onClick = [this] { setFirstKey (firstKey + 12); };
         lower.setTooltip ("An octave down");
@@ -55,7 +73,7 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         return juce::String (names[note % 12]) + juce::String (note / 12);
     }
 
-    // Keys held by the mouse or by MIDI; a newly pressed one becomes the key shown in the strip.
+    // Keys held by the mouse or by MIDI; a newly pressed one becomes the key shown at the top.
     void tick()
     {
         std::bitset<cs::kKeys> now;
@@ -72,20 +90,19 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
 
     int focusKey() const { return hoverKey >= 0 ? hoverKey : lastKey; }
 
-    juce::Rectangle<int> strip() const      { return { 256, 8, getWidth() - 266, 40 }; }
-    juce::Rectangle<float> bar() const      { return { 44.f, 54.f, (float) getWidth() - 88.f, 14.f }; }
-    juce::Rectangle<float> keys() const     { return getLocalBounds().toFloat().reduced (10.f).withTrimmedTop (64.f); }
+    // the row of all 128 notes, and the keys
+    juce::Rectangle<float> bar() const  { return { kCellsX, kCellsY, kCellStep * (cs::kKeys - 1) + kCellW, kCellH }; }
+    juce::Rectangle<float> keys() const { return { kKeysX, kKeysY, kWhiteStep * 28.f, kWhiteH }; }
+    juce::Rectangle<float> cell (int note) const { return { kCellsX + kCellStep * (float) note, kCellsY, kCellW, kCellH }; }
 
     // A key of the open window; empty for one outside it.
     juce::Rectangle<float> keyBounds (int note) const
     {
         const int k = note - firstKey;
         if (k < 0 || k >= kShown) return {};
-        const auto a = keys();
-        const float w = a.getWidth() / 28.f;
-        const float x = a.getX() + (float) whitesBefore (k) * w;
-        return isBlack (note) ? juce::Rectangle<float> (x - w * 0.32f, a.getY(), w * 0.64f, a.getHeight() * 0.6f)
-                              : juce::Rectangle<float> (x, a.getY(), w - 1.f, a.getHeight());
+        const float x = kKeysX + (float) whitesBefore (k) * kWhiteStep;
+        return isBlack (note) ? juce::Rectangle<float> (x - kBlackW * 0.5f, kKeysY, kBlackW, kBlackH)
+                              : juce::Rectangle<float> (x, kKeysY, kWhiteW, kWhiteH);
     }
 
     int keyAt (juce::Point<float> p) const
@@ -96,134 +113,143 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         return -1;
     }
 
-    // A note in the bar of all 128: 75 white keys across.
-    juce::Rectangle<float> barKey (int note) const
-    {
-        const auto b = bar();
-        const float w = b.getWidth() / 75.f;
-        const float x = b.getX() + (float) whitesBefore (note) * w;
-        return isBlack (note) ? juce::Rectangle<float> (x - w * 0.3f, b.getY(), w * 0.6f, b.getHeight() * 0.6f)
-                              : juce::Rectangle<float> (x, b.getY(), w - 0.5f, b.getHeight());
-    }
-
-    // Clicking the bar opens the window around that octave.
+    // Clicking the row opens the window around that octave.
     void jumpTo (float x)
     {
-        const auto b = bar();
-        const int white = juce::jlimit (0, 74, (int) ((x - b.getX()) / (b.getWidth() / 75.f)));
-        static const int notes[7] { 0, 2, 4, 5, 7, 9, 11 };
-        const int note = (white / 7) * 12 + notes[white % 7];
+        const int note = juce::jlimit (0, cs::kKeys - 1, (int) ((x - kCellsX) / kCellStep));
         setFirstKey (note - note % 12 - 12);
     }
 
-    // The focused key's slice, zoomed in, with where it sits in its loop underneath.
-    void paintStrip (juce::Graphics& g) const
+    cs::SliceRef refOf (int key) const
     {
-        const auto area = strip();
-        box (g, area, col::space);
-        const int key = focusKey();
-        const auto ref = key >= 0 ? ctx.view.keyMap[(size_t) key] : cs::SliceRef {};
-        if (! cs::patterns::refExists (ctx.view, ref))
-        {
-            drawText (g, key >= 0 ? noteName (key) + juce::String::fromUTF8 ("  \xc2\xb7  no slice on this key")
-                                  : juce::String ("Point at a key to see its slice. Drag a slice from a circle onto a key; right-click clears it."),
-                      area, col::dim, 12.f);
-            return;
-        }
-
+        if (key < 0 || key >= cs::kKeys) return {};
+        const auto ref = ctx.view.keyMap[(size_t) key];
+        return cs::patterns::refExists (ctx.view, ref) ? ref : cs::SliceRef {};
+    }
+    juce::Colour colourOf (cs::SliceRef ref) const
+    {
+        return sliceColour (ref.loop, (float) ref.slice / (float) ctx.view.loops[(size_t) ref.loop].starts.size());
+    }
+    // The slice's audio, from its start to the next one.
+    void drawSlice (juce::Graphics& g, cs::SliceRef ref, juce::Rectangle<float> r, juce::Colour fill, juce::Colour outline = {}) const
+    {
         const auto& l = ctx.view.loops[(size_t) ref.loop];
         const int n = (int) l.starts.size();
         const int from = l.starts[(size_t) ref.slice];
         const int to = ref.slice + 1 < n ? l.starts[(size_t) ref.slice + 1] : l.end;
-        const auto colour = sliceColour (ref.loop, (float) ref.slice / (float) n);
-
-        auto r = area.reduced (8, 4);
-        auto label = r.removeFromLeft (200);
-        drawText (g, noteName (key) + juce::String::fromUTF8 ("  \xc2\xb7  Slice ") + juce::String (ref.slice + 1),
-                  label.removeFromTop (16), col::text, 12.f, juce::Justification::centredLeft, true);
-        drawText (g, juce::String ((to - from) / l.source->sampleRate, 2) + juce::String::fromUTF8 (" s  \xc2\xb7  ") + l.name,
-                  label, col::dim, 11.f, juce::Justification::centredLeft);
-
-        auto wave = r.toFloat();
-        const auto where = wave.removeFromBottom (3.f);
-        g.setColour (colour);
-        drawWave (g, *l.source, from, to, wave.withTrimmedBottom (2.f));
-
-        const float length = (float) juce::jmax (1, l.source->length());
-        g.setColour (col::line);
-        g.fillRect (where);
-        g.setColour (colour);
-        g.fillRect (where.getX() + where.getWidth() * (float) from / length, where.getY(),
-                    juce::jmax (2.f, where.getWidth() * (float) (to - from) / length), where.getHeight());
+        g.setColour (fill);
+        drawWave (g, *l.source, from, to, r, 1.f, fill, outline);
     }
 
-    void paintBar (juce::Graphics& g) const
+    // The focused key's slice: name, length, its sound, and where it sits in its loop.
+    void paintFocus (juce::Graphics& g) const
     {
-        const auto b = bar();
-        g.setColour (col::space);
-        g.fillRect (b.expanded (1.f));
-        for (bool black : { false, true })
-            for (int k = 0; k < cs::kKeys; ++k)
-            {
-                if (isBlack (k) != black) continue;
-                const auto ref = ctx.view.keyMap[(size_t) k];
-                auto colour = black ? juce::Colour (0xff0d0c18) : juce::Colour (0xff9c9bb4);
-                if (cs::patterns::refExists (ctx.view, ref))
-                    colour = sliceColour (ref.loop, (float) ref.slice / (float) ctx.view.loops[(size_t) ref.loop].starts.size());
-                if (held.test ((size_t) k)) colour = col::warn;
-                g.setColour (colour);
-                g.fillRect (barKey (k));
-            }
-        const auto first = barKey (firstKey), last = barKey (juce::jmin (cs::kKeys - 1, firstKey + kShown - 1));
+        const int key = focusKey();
+        const auto ref = refOf (key);
+        if (! ref.valid())
+        {
+            drawLabel (g, key >= 0 ? noteName (key) + juce::String::fromUTF8 (" \xc2\xb7 no slice on this key")
+                                   : juce::String ("Point at a key to see its slice. Drag a slice from a circle onto a key; right-click clears it."),
+                       { 298, 9, 760, 30 }, col::dim, 10.f);
+            return;
+        }
+        const auto& l = ctx.view.loops[(size_t) ref.loop];
+        const int n = (int) l.starts.size();
+        const int from = l.starts[(size_t) ref.slice];
+        const int to = ref.slice + 1 < n ? l.starts[(size_t) ref.slice + 1] : l.end;
+        const auto colour = colourOf (ref);
+        const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
+
+        drawLabel (g, noteName (key) + dot + "Slice " + juce::String (ref.slice + 1), { 298, 7, 150, 18 }, col::text, 11.5f,
+                   juce::Justification::centredLeft, Weight::semibold);
+        drawLabel (g, juce::String ((to - from) / l.source->sampleRate, 2) + " s" + dot + l.name, { 298, 25, 150, 14 }, col::dim, 10.f);
+        drawSlice (g, ref, { 454.f, 12.f, 268.f, 27.f }, colour);
+
+        const juce::Rectangle<float> line (742.f, 21.f, 145.f, 2.f);
+        g.setColour (track);
+        g.fillRect (line);
+        const float length = (float) juce::jmax (1, l.source->length());
+        g.setColour (colour);
+        g.fillRoundedRectangle (juce::Rectangle<float> (9.f, 6.f).withCentre ({ line.getX() + line.getWidth() * (float) from / length + 4.5f,
+                                                                                line.getCentreY() }), 1.5f);
+    }
+
+    void paintCells (juce::Graphics& g) const
+    {
+        for (int k = 0; k < cs::kKeys; ++k)
+        {
+            const auto ref = refOf (k);
+            g.setColour (held.test ((size_t) k) ? col::warn : ref.valid() ? colourOf (ref) : emptyCell);
+            g.fillRoundedRectangle (cell (k), 1.5f);
+        }
+        const auto first = cell (firstKey), last = cell (juce::jmin (cs::kKeys - 1, firstKey + kShown - 1));
+        const juce::Rectangle<float> window (first.getX() - 2.f, kCellsY - 3.f, last.getRight() - first.getX() + 4.f, 16.f);
         g.setColour (col::accent);
-        g.drawRect (juce::Rectangle<float> (first.getX() - 1.f, b.getY() - 2.f, last.getRight() - first.getX() + 2.f, b.getHeight() + 4.f), 1.5f);
+        g.drawRoundedRectangle (window.reduced (0.5f), 2.f, 1.f);
+    }
+
+    void paintKey (juce::Graphics& g, int k) const
+    {
+        const bool black = isBlack (k);
+        const auto r = keyBounds (k);
+        if (k >= cs::kKeys)                                  // past G10: no such MIDI note
+        {
+            rbox (g, r, col::lower, black ? blackEdge : whiteEdge, 2.f);
+            return;
+        }
+        const auto ref = refOf (k);
+        const bool lit = held.test ((size_t) k) || k == dropKey;
+        rbox (g, r, black ? col::lane : whiteKey, lit ? col::warn : k == focusKey() ? col::accent : black ? blackEdge : whiteEdge, 2.f);
+        if (lit)
+        {
+            g.setColour (col::warn.withAlpha (0.25f));
+            g.fillRoundedRectangle (r.reduced (1.f), 2.f);
+        }
+        const auto labelColour = lit ? col::text : col::soft;
+        if (ref.valid())
+        {
+            const auto colour = lit ? col::warn : colourOf (ref);
+            const float waveW = black ? 17.f : 29.6f, waveY = black ? 31.f : 68.f, waveH = black ? 16.f : 26.f;
+            drawSlice (g, ref, juce::Rectangle<float> (waveW, waveH).withCentre ({ r.getCentreX(), r.getY() + waveY }), colour,
+                       juce::Colour (0xff08070f));
+            g.setColour (colour);
+            g.fillRect (black ? juce::Rectangle<float> (r.getX(), r.getY() + 67.f, r.getWidth(), 6.f)
+                              : juce::Rectangle<float> (r.getX(), r.getY() + 115.f, r.getWidth(), 7.f));
+        }
+        if (black)
+        {
+            if (ref.valid())
+                drawLabel (g, juce::String (ref.slice + 1), juce::Rectangle<float> (r.getX(), r.getY() + 49.f, r.getWidth(), 13.f).toNearestInt(),
+                           labelColour, 9.5f, juce::Justification::centred);
+            return;
+        }
+        const bool c = k % 12 == 0;
+        if (c || ref.valid())
+            drawLabel (g, c ? noteName (k) : juce::String (ref.slice + 1),
+                       juce::Rectangle<float> (r.getX(), r.getY() + 92.f, r.getWidth(), 15.f).toNearestInt(),
+                       c ? col::text : labelColour, 10.5f, juce::Justification::centred, c ? Weight::semibold : Weight::regular);
     }
 
     void paint (juce::Graphics& g) override
     {
-        box (g, getLocalBounds(), col::panel);
-        paintStrip (g);
-        paintBar (g);
+        paintFocus (g);
+        int assigned = 0;
+        for (int k = firstKey; k < juce::jmin (cs::kKeys, firstKey + kShown); ++k)
+            if (refOf (k).valid()) ++assigned;
+        drawLabel (g, juce::String (assigned) + " / " + juce::String (kShown) + " keys assigned", { 1000, 14, 213, 14 }, col::dim, 10.f,
+                   juce::Justification::centredRight);
+        paintCells (g);
         for (bool black : { false, true })
             for (int k = firstKey; k < firstKey + kShown; ++k)
-            {
-                if (isBlack (k) != black) continue;
-                const auto r = keyBounds (k);
-                if (k >= cs::kKeys)                                  // past G10: no such MIDI note
-                {
-                    g.setColour (col::raised);
-                    g.fillRect (r);
-                    continue;
-                }
-                const auto ref = ctx.view.keyMap[(size_t) k];
-                const bool used = cs::patterns::refExists (ctx.view, ref);
-                g.setColour (black ? juce::Colour (0xff0d0c18) : juce::Colour (0xffd9d8ee));
-                g.fillRect (r);
-                if (used)
-                {
-                    const auto& l = ctx.view.loops[(size_t) ref.loop];
-                    g.setColour (sliceColour (ref.loop, (float) ref.slice / (float) l.starts.size()));
-                    g.fillRect (r.withTrimmedTop (r.getHeight() - (black ? 26.f : 38.f)));
-                    drawText (g, juce::String (ref.slice + 1), r.toNearestInt().removeFromBottom (black ? 26 : 22), col::space, 10.f);
-                }
-                if (held.test ((size_t) k) || k == dropKey)
-                {
-                    g.setColour (col::warn.withAlpha (0.7f));
-                    g.fillRect (r);
-                }
-                g.setColour (k == focusKey() ? col::accent : col::line);
-                g.drawRect (r, k == focusKey() ? 2.f : 1.f);
-                if (k % 12 == 0)
-                    drawText (g, noteName (k), r.toNearestInt().withTrimmedBottom (38).removeFromBottom (16), col::space, 10.f);
-            }
+                if (isBlack (k) == black) paintKey (g, k);
     }
 
     void resized() override
     {
-        shuffle.setBounds (10, 15, 130, 26);
-        reset.setBounds (146, 15, 100, 26);
-        lower.setBounds (10, 52, 28, 18);
-        higher.setBounds (getWidth() - 38, 52, 28, 18);
+        shuffle.setBounds (16, 9, 139, 26);
+        reset.setBounds (163, 9, 108, 26);
+        lower.setBounds (16, 44, 27, 16);
+        higher.setBounds (1237, 44, 27, 16);
     }
 
     void setHover (int key)
