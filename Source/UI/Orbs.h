@@ -53,7 +53,7 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
     {
         const auto b = orbBounds (ref.loop);
         const int n = juce::jmax (1, (int) ctx.view.loops[(size_t) ref.loop].starts.size());
-        const float radius = b.getWidth() * 0.43f * std::sqrt (((float) ref.slice + 0.5f) / (float) n);
+        const float radius = b.getWidth() * 0.45f * std::sqrt (((float) ref.slice + 0.5f) / (float) n);
         const float angle = (float) ref.slice * 2.39996323f + (float) ref.loop;
         return b.getCentre() + juce::Point<float> (std::cos (angle), std::sin (angle)) * radius;
     }
@@ -202,8 +202,9 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             const float scale = b.getWidth() / 370.f;
 
             // the design's radial fill: lighter near the upper left, darkest at 70 %, a little lighter at the rim
-            juce::ColourGradient fill (juce::Colour (0xff37305c), b.getCentre().translated (-10.f * scale, -5.f * scale),
+            juce::ColourGradient fill (juce::Colour (0xff2a2447), b.getCentre().translated (-10.f * scale, -5.f * scale),
                                        juce::Colour (0xff32204f), b.getCentre().translated (182.f * scale, -5.f * scale), true);
+            fill.addColour (0.45, juce::Colour (0xff211a3d));
             fill.addColour (0.7, juce::Colour (0xff1b1236));
             g.setGradientFill (fill);
             g.fillEllipse (b);
@@ -240,8 +241,8 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             const auto ref = cs::patterns::refOf (ctx.view, cell);
             if (! cs::patterns::refExists (ctx.view, ref) || ref == lit) continue;
             const auto p = dotPosition (ref);
-            g.setGradientFill ({ juce::Colours::white.withAlpha (0.22f), p, juce::Colours::white.withAlpha (0.f), p.translated (12.f, 0.f), true });
-            g.fillEllipse (juce::Rectangle<float> (24.f, 24.f).withCentre (p));
+            g.setGradientFill ({ juce::Colours::white.withAlpha (0.2f), p, juce::Colours::white.withAlpha (0.f), p.translated (8.f, 0.f), true });
+            g.fillEllipse (juce::Rectangle<float> (16.f, 16.f).withCentre (p));
             g.setColour (col::text);
             g.fillEllipse (juce::Rectangle<float> (7.f, 7.f).withCentre (p));
         }

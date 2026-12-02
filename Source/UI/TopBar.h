@@ -262,7 +262,7 @@ struct TopBar : juce::Component
         rbox (g, { 591.f, -6.f, 98.f, 75.f }, col::play, col::accent);
 
         drawLabel (g, juce::String (shownBpm) + " BPM", bpmArea(), col::accent, 10.f, juce::Justification::centred, Weight::medium);
-        drawLabel (g, "Guide", { 1060, 16, 46, 28 }, col::dim, 11.f, juce::Justification::centredRight);
+        drawLabel (g, "Guide", { 1056, 16, 46, 28 }, col::dim, 11.f, juce::Justification::centredRight);
     }
 
     void resized() override

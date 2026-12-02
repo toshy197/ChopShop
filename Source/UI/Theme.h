@@ -147,20 +147,23 @@ inline void box (juce::Graphics& g, juce::Rectangle<int> r, juce::Colour fill, j
 
 // Min / max outline of part of a sample inside `r`. Only the columns inside the clip are
 // worked out, so redrawing a thin strip (the playhead) stays cheap.
-inline void drawWave (juce::Graphics& g, const cs::Sample& s, int from, int to, juce::Rectangle<float> r, float gain = 1.f)
+// With `outline` (not transparent): drawn in `fill` with a 1 px rim in `outline` round it, as the
+// design's sequence cells.
+inline void drawWave (juce::Graphics& g, const cs::Sample& s, int from, int to, juce::Rectangle<float> r, float gain = 1.f,
+                      juce::Colour fill = {}, juce::Colour outline = {})
 {
     from = juce::jlimit (0, s.length(), from);
     to = juce::jlimit (from, s.length(), to);
     const int columns = juce::jmax (1, (int) r.getWidth());
     if (to - from < 2 || r.getWidth() < 1.f) return;
     const auto clip = g.getClipBounds().toFloat();
-    const int first = juce::jlimit (0, columns, (int) std::floor (clip.getX() - r.getX()));
-    const int last = juce::jlimit (first, columns, (int) std::ceil (clip.getRight() - r.getX()));
+    const int first = juce::jlimit (0, columns, (int) std::floor (clip.getX() - r.getX()) - 1);
+    const int last = juce::jlimit (first, columns, (int) std::ceil (clip.getRight() - r.getX()) + 1);
     if (first >= last) return;
 
     const float* d = s.audio.getReadPointer (0);
     const float mid = r.getCentreY(), half = r.getHeight() * 0.5f;
-    for (int x = first; x < last; ++x)
+    auto height = [&] (int x)
     {
         const int a = from + (int) ((juce::int64) (to - from) * x / columns);
         const int b = juce::jmax (a + 1, from + (int) ((juce::int64) (to - from) * (x + 1) / columns));
@@ -168,7 +171,30 @@ inline void drawWave (juce::Graphics& g, const cs::Sample& s, int from, int to, 
         float peak = 0.f;
         for (int i = a; i < b && i < to; i += step)
             peak = juce::jmax (peak, std::abs (d[i]));
-        const float h = juce::jmax (0.5f, juce::jmin (1.f, peak * gain) * half);
+        return juce::jmax (0.5f, juce::jmin (1.f, peak * gain) * half);
+    };
+    if (outline.isTransparent())
+    {
+        for (int x = first; x < last; ++x)
+        {
+            const float h = height (x);
+            g.fillRect (r.getX() + (float) x, mid - h, 1.f, 2.f * h);
+        }
+        return;
+    }
+    // the rim first, one pixel wider each way, then the fill over it
+    std::vector<float> hs ((size_t) (last - first));
+    for (int x = first; x < last; ++x) hs[(size_t) (x - first)] = height (x);
+    g.setColour (outline);
+    for (int x = first; x < last; ++x)
+    {
+        const float h = hs[(size_t) (x - first)];
+        g.fillRect (r.getX() + (float) x - 1.f, mid - h - 1.f, 3.f, 2.f * h + 2.f);
+    }
+    g.setColour (fill);
+    for (int x = first; x < last; ++x)
+    {
+        const float h = hs[(size_t) (x - first)];
         g.fillRect (r.getX() + (float) x, mid - h, 1.f, 2.f * h);
     }
 }
@@ -203,7 +229,8 @@ struct LookAndFeel : juce::LookAndFeel_V4
 // before or after the label. `isOn` makes it show as selected.
 struct Btn : juce::Component, juce::SettableTooltipClient
 {
-    enum class Look { box, flat, bare };   // bare: icon or text only, no box even when on
+    // bare: icon or text only, no box even when on. chip: a dark chip without a border; on, lit with an accent border.
+    enum class Look { box, flat, bare, chip };
 
     juce::String label;
     std::function<void()> onClick;
@@ -232,6 +259,8 @@ struct Btn : juce::Component, juce::SettableTooltipClient
             rbox (g, r, on ? col::on : (over ? col::panel.brighter (0.12f) : col::panel), on ? col::accent : (over ? col::line.brighter (0.3f) : col::line));
         else if (look == Look::flat && (on || over))
             rbox (g, r, on ? col::on : col::panel.brighter (0.08f), juce::Colours::transparentBlack);
+        else if (look == Look::chip)
+            rbox (g, r, on ? col::on : (over ? col::panel.brighter (0.08f) : col::panel), on ? col::accent : juce::Colours::transparentBlack);
 
         const auto textColour = usable ? (on && look != Look::bare ? juce::Colours::white : ink) : col::faint;
         const auto iconColour = usable ? (on && look == Look::bare ? col::text : col::accent) : col::faint;
@@ -327,7 +356,7 @@ struct Drag : juce::Component, juce::SettableTooltipClient
             g.setColour (over || held ? col::accent : col::ring);
             g.drawEllipse (juce::Rectangle<float> (32.f, 32.f).withCentre (c), 2.f);
             if (glyph != nullptr) drawIconAt (g, *glyph, c, col::accent);
-            drawLabel (g, name, { 0, 36, getWidth(), 14 }, col::text, 10.f, juce::Justification::centred, Weight::medium);
+            drawLabel (g, name, { 0, 36, getWidth(), 14 }, col::text, 10.f, juce::Justification::centred);
             drawLabel (g, held || ! sub ? value : sub(), { 0, 49, getWidth(), 14 }, col::dim, 9.f, juce::Justification::centred);
             return;
         }

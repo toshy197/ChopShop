@@ -154,8 +154,10 @@ int main (int argc, char** argv)
         proc.loadLoop (libDir.getChildFile ("Perc/Clicks 120.wav"));
         root.ctx.sync();
         CHECK (view.loadedCount() == 1 && ! cells.empty() && ! root.orbs.choose.isVisible(), "loop shown with a sequence");
-        CHECK (root.info.add.isVisible() && root.info.slot() == 0, "the loop column shows the loop and offers another");
-        click (root.info.add);
+        CHECK (root.addSample.isVisible() && root.info.slot() == 0
+                   && root.addSample.getRight() + 43 == juce::roundToInt (root.orbs.orbBounds (0).getX()) + root.orbs.getX(),
+               "the loop column shows the loop; Add a sample sits left of the circle");
+        click (root.addSample);
         CHECK (dynamic_cast<ui::LibraryPanel*> (root.overlay != nullptr ? root.overlay->content.get() : nullptr) != nullptr,
                "+ Add loop opens the library");
         root.closeOverlay();

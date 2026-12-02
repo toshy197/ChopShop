@@ -8,6 +8,8 @@ Root::Root (ChopShopProcessor& p) : ctx (p)
     for (auto* comp : std::initializer_list<juce::Component*> { &backdrop, &info, &orbs, &top, &sequence, &keyboard, &effects, &strip,
                                                                 &macros, &loopPanel, &undo, &redo, &clear })
         addAndMakeVisible (comp);
+    addChildComponent (addSample);
+    addSample.onClick = [this] { openLibrary (-1); };
     undo.label = redo.label = {};
     undo.glyph = &icons::undo;
     redo.glyph = &icons::redo;
@@ -16,7 +18,6 @@ Root::Root (ChopShopProcessor& p) : ctx (p)
     redo.setTooltip ("Redo");
     clear.text (11.f);
     info.focused = [this] { return orbs.hoverSlot; };
-    info.openLibrary = [this] { openLibrary (-1); };
     orbs.hoverChanged = [this] { info.repaint(); };
 
     const char* names[] { "Sequence", "Keyboard", "Effects" };
@@ -154,6 +155,22 @@ void Root::refresh()
     top.refresh();
     orbs.refresh();
     info.refresh();
+
+    // "Add a sample" sits 43 px left of the first circle, a little below its centre (as the design)
+    const int loaded = ctx.view.loadedCount();
+    addSample.setVisible (! editing && loaded > 0 && loaded < cs::kMaxLoops);
+    if (addSample.isVisible())
+    {
+        juce::Rectangle<float> first;   // the leftmost circle, in window pixels
+        for (int i = 0; i < cs::kMaxLoops; ++i)
+            if (ctx.view.loops[(size_t) i].loaded())
+            {
+                const auto r = orbs.orbBounds (i) + orbs.getPosition().toFloat();
+                if (first.isEmpty() || r.getX() < first.getX()) first = r;
+            }
+        const auto b = juce::Rectangle<int> (72, 72).withCentre ({ juce::roundToInt (first.getX()) - 43 - 36, juce::roundToInt (first.getCentreY()) + 6 });
+        if (addSample.getBounds() != b) addSample.setBounds (b);
+    }
     if (editing) { loopPanel.refresh(); strip.refresh(); }
     if (sequence.isVisible()) sequence.refresh();
     if (keyboard.isVisible()) keyboard.repaint();
@@ -200,7 +217,7 @@ void Backdrop::paint (juce::Graphics& g)
     g.setColour (col::line);
     g.fillRect (0, kBarTop, kWidth, 1);
     drawIcon (g, icons::logo, { 16.f, 730.f, 26.f, 14.f }, col::accent);
-    drawLabel (g, "CHOPSHOP", { 516, kBarTop + 6, 260, 32 }, col::text, 22.f, juce::Justification::centredLeft, Weight::bold, 0.2f);
+    drawLabel (g, "CHOPSHOP", { 516, kBarTop + 6, 260, 32 }, col::text, 22.f, juce::Justification::centredLeft, Weight::bold, 0.17f);
 }
 
 void LoopInfo::paint (juce::Graphics& g)
@@ -223,7 +240,7 @@ void LoopInfo::paint (juce::Graphics& g)
         drawLabel (g, "Drag a slice to the sequence or keyboard", { 24, getHeight() - 55, 230, 14 }, col::dim, 10.f);
     }
     drawLabel (g, "0" + juce::String (n) + " / 0" + juce::String (cs::kMaxLoops) + " LOOPS", { 24, getHeight() - 33, 200, 12 },
-               col::faint, 9.f, juce::Justification::centredLeft, Weight::medium, 0.12f);
+               col::faint, 9.f, juce::Justification::centredLeft, Weight::medium, 0.02f);
 }
 
 void Root::resized()

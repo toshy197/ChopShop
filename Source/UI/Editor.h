@@ -32,21 +32,15 @@ struct Backdrop : juce::Component
 };
 
 // The left column of the stage: the loop under the pointer (or the first one), how to use the
-// circles, how many loops there are, and a button to add another.
+// circles and how many loops there are.
 struct LoopInfo : juce::Component
 {
     Context& ctx;
-    Btn add { "+ Add loop", {} };
     std::function<int()> focused;     // the loop to describe; -1: the first one loaded
-    std::function<void()> openLibrary;
 
     explicit LoopInfo (Context& c) : ctx (c)
     {
-        add.text (10.f, col::soft);
-        add.onClick = [this] { if (openLibrary) openLibrary(); };
-        add.setTooltip ("Load another loop, up to four: from the Sound Lib, or drop a file outside the circles");
-        addChildComponent (add);
-        setInterceptsMouseClicks (false, true);
+        setInterceptsMouseClicks (false, false);
     }
 
     int slot() const
@@ -58,15 +52,40 @@ struct LoopInfo : juce::Component
         return -1;
     }
 
-    void refresh()
-    {
-        const int n = ctx.view.loadedCount();
-        add.setVisible (n > 0 && n < cs::kMaxLoops);
-        repaint();
-    }
-
+    void refresh() { repaint(); }
     void paint (juce::Graphics& g) override;
-    void resized() override { add.setBounds (24, 112, 92, 24); }
+};
+
+// "Add a sample": a 72 px circle left of the circles while fewer than four loops are loaded.
+struct AddSample : juce::Component, juce::SettableTooltipClient
+{
+    std::function<void()> onClick;
+
+    AddSample() { setTooltip ("Load another loop, up to four: from the Sound Lib, or drop a file outside the circles"); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (isMouseOver() ? col::panel.brighter (0.12f) : col::panel);
+        g.fillEllipse (r);
+        g.setColour (isMouseOver() ? col::line.brighter (0.3f) : col::line);
+        g.drawEllipse (r, 1.f);
+        const float cx = r.getCentreX(), cy = 26.f;   // the plus, 12 px across
+        g.setColour (col::accent);
+        g.fillRoundedRectangle (cx - 6.f, cy - 1.f, 12.f, 2.f, 1.f);
+        g.fillRoundedRectangle (cx - 1.f, cy - 6.f, 2.f, 12.f, 1.f);
+        drawLabel (g, "Add a sample", { 0, 46, getWidth(), 12 }, col::soft, 9.f, juce::Justification::centred);
+    }
+    bool hitTest (int x, int y) override
+    {
+        return getLocalBounds().toFloat().getCentre().getDistanceFrom ({ (float) x, (float) y }) <= (float) getWidth() * 0.5f;
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override  { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (onClick && getLocalBounds().contains (e.getPosition())) onClick();
+    }
 };
 
 // A footer tab: plain text, raised with an accent line on top when chosen.
@@ -94,6 +113,7 @@ struct Root : juce::Component, juce::DragAndDropContainer, juce::FileDragAndDrop
     Tab tab = Tab::sequence;
     Backdrop backdrop;
     LoopInfo info { ctx };
+    AddSample addSample;
     TopBar top { ctx };
     Orbs orbs { ctx };
     Macros macros { ctx };

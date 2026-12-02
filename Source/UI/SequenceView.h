@@ -241,16 +241,14 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                     juce::Graphics::ScopedSaveState keep (g);
                     g.reduceClipRegion (r.toNearestInt());
                     for (int k = 0; k < c.repeats; ++k)
-                    {
-                        g.setColour (colour.withAlpha (k == 0 ? 1.f : 0.65f));
                         drawWave (g, *l.source, (int) a, (int) (a + heard),
-                                  { r.getX() + (float) k * hit, 40.f, (hit - 1.f) * (float) (heard / span), 56.f });
-                    }
+                                  { r.getX() + (float) k * hit, 40.f, (hit - 1.f) * (float) (heard / span), 56.f }, 1.f,
+                                  colour.withAlpha (k == 0 ? 1.f : 0.65f), juce::Colour (0xff08070f));
                 }
 
-                // what the gate removes
+                // what the gate removes; lighter on the selected cell, which the design fills whole
                 const float gate = 1.f - shownGate * (1.f - c.gate);
-                g.setColour (juce::Colours::black.withAlpha (0.55f));
+                g.setColour (juce::Colours::black.withAlpha (selected ? 0.3f : 0.55f));
                 for (int k = 0; k < c.repeats; ++k)
                     g.fillRect (r.getX() + (float) k * hit + hit * gate, kTop, hit * (1.f - gate), h - kTop);
 
@@ -311,20 +309,10 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                     tri.addTriangle (gh.x - 5.f, h, gh.x + 5.f, h, gh.x, h - 6.f);
                     g.fillPath (tri);
                 }
-                if (r.getWidth() >= 30.f)
+                if (r.getWidth() >= 30.f)   // the grip: a flat bar inside the top edge, as the design
                 {
-                    const auto grip = juce::Rectangle<float> (24.f, 12.f).withCentre ({ r.getCentreX(), kTop - 1.f });
-                    g.fillRoundedRectangle (grip, 2.f);
-                    g.setColour (col::panel);
-                    for (float side : { -1.f, 1.f })
-                    {
-                        juce::Path chevron;
-                        const auto m = grip.getCentre().translated (side * 3.5f, 0.f);
-                        chevron.startNewSubPath (m.x - side * 1.5f, m.y - 3.f);
-                        chevron.lineTo (m.x + side * 1.5f, m.y);
-                        chevron.lineTo (m.x - side * 1.5f, m.y + 3.f);
-                        g.strokePath (chevron, juce::PathStrokeType (1.2f));
-                    }
+                    g.setColour (col::text.withAlpha (0.9f));
+                    g.fillRoundedRectangle (juce::Rectangle<float> (24.f, 3.f).withCentre ({ r.getCentreX(), kTop + 1.5f }), 1.5f);
                 }
             }
         }
@@ -568,7 +556,7 @@ struct CellBar : juce::Component
 
         bus1.text (10.f, col::soft);
         bus2.text (10.f, col::soft);
-        bus1.look = bus2.look = Btn::Look::flat;
+        bus1.look = bus2.look = Btn::Look::chip;
         const icons::Icon* glyphs[] { &icons::lock, &icons::shuffle, &icons::copy, &icons::trash };
         const char* tips[] { "Lock: randomise leaves this cell alone (right-click a cell does the same)", "Another slice", "Copy to the next cell", "Delete (or the Delete key)" };
         Btn* icons_[] { &lock, &shuffle, &copy, &remove };
@@ -951,7 +939,7 @@ struct SequenceView : juce::Component
 
         if (showGrid)
         {
-            drawLabel (g, "Swing", { 494, 12, 44, 28 }, col::dim, 10.f, juce::Justification::centredRight);
+            drawLabel (g, "Swing", { 486, 12, 44, 28 }, col::dim, 10.f, juce::Justification::centredRight);
             drawLabel (g, juce::String (ctx.view.pattern.bars) + (ctx.view.pattern.bars == 1 ? " bar" : " bars"),
                        { 784, 12, 50, 28 }, col::dim, 10.f);
             drawLabel (g, "/", { 930, 12, 16, 28 }, col::dim, 11.f, juce::Justification::centred);
@@ -960,7 +948,7 @@ struct SequenceView : juce::Component
         // what the selected cell is, or how to use the lane
         const auto* c = bar.cell();
         const auto ref = c != nullptr ? pat::refOf (ctx.view, *c) : cs::SliceRef {};
-        const auto dot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+        const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
         juce::String title ("SEQUENCE"), hint ("Double-click: cut on the grid or add" + dot + "right-click: lock" + dot
                                                + "ctrl-drag: every cell" + dot + "wheel: zoom" + dot + "shift-wheel: scroll");
         if (c != nullptr)

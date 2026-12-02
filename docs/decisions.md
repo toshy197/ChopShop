@@ -31,6 +31,8 @@ Choices that the specification and the design file do not settle. They may diffe
   - The lines between used slices on the circle join them in cell order.
 - The selected cell's bar follows the selected cell instead of staying at the design's fixed place (owner's choice, 2026-12-02).
 - The cell bar keeps a lock button, so it is wider than in the design.
+- Fade handles sit where each fade ends, with a small circle on the fade line for its curve. The design draws the squares in the cell's corners and no circles; a handle in the corner would not show how long the fade is.
+- The part of a cell after its gate point stays a little darker, also on the selected cell (the design fills the selected cell evenly), so the gate can be seen.
 - The circle's tool bar shows on hover only. The grid settings button is lit while the settings show.
 - Icons are the design file's SVG exports. Strokes keep their pixel width when an icon is drawn smaller or larger, as the design's icons do at their different sizes.
 - The "Drum" toggle in slice settings is drawn as in the design but disabled; what it should do is unknown (owner's choice, 2026-12-02).

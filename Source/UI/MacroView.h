@@ -154,13 +154,17 @@ struct Macros : juce::Component
             knobs[i].name = name[i];
             knobs[i].glyph = glyph[i];
             knobs[i].setTooltip (help[i]);
+            // the design writes "75%", no space
+            knobs[i].show = [show = knobs[i].show] (float v) { return show (v).replace (" %", "%"); };
             addAndMakeVisible (knobs[i]);
         }
         knobs[3].centred = true;
         knobs[4].show = [this] (float v)
         {
+            const int st = juce::roundToInt (v * 24.f);
+            if (st == 0) return juce::String ("0 st");
             const bool both = ctx.proc.macros().bipolar;
-            return juce::String::fromUTF8 (both ? "\xc2\xb1" : "+") + juce::String (juce::roundToInt (v * 24.f)) + " st";
+            return juce::String::fromUTF8 (both ? "\xc2\xb1" : "+") + juce::String (st) + " st";
         };
         options.label = {};
         options.glyph = &icons::dots;
