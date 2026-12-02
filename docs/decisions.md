@@ -40,6 +40,11 @@ Choices that the specification and the design file do not settle. They may diffe
 - The Keyboard and Effects tabs use the design's lower panel from y 520, so the circles and the Performance knobs stay in view on every tab.
 - The shaper has five knobs (Rate, Depth, Smooth, Phase, Mix); they sit in one row above its curve, where the design draws four.
 - An effect's type menu ends with *Remove effect*, which empties the slot; the design shows no way to remove one.
+- Loop settings show that loop's circle alone, as the design does; the other circles come back when the panel closes.
+- The small tab over the slice strip (the design's ⌃) closes loop settings.
+- In the slice strip a dragged marker moves when it is let go, as one undo step.
+- *Auto* in loop settings is lit while the loop's key is the detected one; otherwise the detected key is shown beside it.
+- The library marks a loop as *Added* when a loaded loop has the same name; Added can't be added again.
 
 ## Patterns (1.1)
 

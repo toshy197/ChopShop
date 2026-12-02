@@ -99,21 +99,6 @@ struct CurveEditor : juce::Component
 };
 
 //==============================================================================
-// The design's on / off switch of an effect: a 28 x 14 pill.
-struct FxSwitch : Btn
-{
-    void paint (juce::Graphics& g) override
-    {
-        const bool on = isOn && isOn();
-        const auto r = getLocalBounds().toFloat();
-        g.setColour (on ? col::accent : col::line);
-        g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-        g.setColour (on ? juce::Colours::white : (isMouseOver() ? col::soft : col::dim));
-        g.fillEllipse (juce::Rectangle<float> (10.f, 10.f).withCentre ({ on ? r.getRight() - 7.f : r.getX() + 7.f, r.getCentreY() }));
-    }
-};
-
-//==============================================================================
 // One effect slot as a card (docs/ui-layout.md, Effects tab). An empty card offers "+ Add effect",
 // which turns it into a picker of the eight effects. Drag the card's top row onto another to reorder.
 struct FxSlotView : juce::Component
@@ -122,7 +107,7 @@ struct FxSlotView : juce::Component
     int& chain;
     const int slot;
     Btn type, mode;
-    FxSwitch on;
+    Toggle on;
     std::array<Btn, cs::kFxTypes - 1> picks;      // every effect but None
     std::array<Drag, cs::kFxParams> knobs;
     CurveEditor curve;

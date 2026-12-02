@@ -160,6 +160,9 @@ int main (int argc, char** argv)
         click (root.addSample);
         CHECK (dynamic_cast<ui::LibraryPanel*> (root.overlay != nullptr ? root.overlay->content.get() : nullptr) != nullptr,
                "+ Add loop opens the library");
+        if (auto* again = dynamic_cast<ui::LibraryPanel*> (root.overlay != nullptr ? root.overlay->content.get() : nullptr))
+            CHECK (std::count_if (again->rows.begin(), again->rows.end(), [&] (const LibraryEntry& e) { return again->isAdded (e); }) == 1,
+                   "the loaded loop shows as Added");
         root.closeOverlay();
         while (view.pattern.bars > 1) click (root.sequence.half);   // the first random pattern may be two bars
 
@@ -513,13 +516,11 @@ int main (int argc, char** argv)
         click (root.loopPanel.close);
         root.selectLoop (0);
         auto& keys = root.loopPanel;
-        keys.keyScale.setSelectedId (2, juce::sendNotificationSync);
-        keys.keyRoot.setSelectedId (2 + 3, juce::sendNotificationSync);          // D# Maj
+        keys.setKey (3, true);                                                     // D# Maj
         CHECK (view.loops[0].key == 0 && view.loops[0].keyMajor, "D# major is stored as C minor");
         CHECK (keyName (view.loops[0].key, view.loops[0].keyMajor) == "D# Maj", "and still reads D# Maj");
         root.selectLoop (1);
-        keys.keyScale.setSelectedId (1, juce::sendNotificationSync);
-        keys.keyRoot.setSelectedId (2 + 10, juce::sendNotificationSync);         // A# Min
+        keys.setKey (10, false);                                                   // A# Min
         CHECK (view.loops[1].key == 10 && totalSemitones (view, 1) - (float) (view.globalPitch + view.loops[1].pitch) == 2.f,
                "a corrected key moves the loop to match the first");
         {
@@ -528,16 +529,17 @@ int main (int argc, char** argv)
             CHECK (copy.snapshot().loops[0].keyMajor && copy.snapshot().loops[1].key == 10, "key is saved");
         }
         snapshot (*editor, "08b_key");
-        keys.keyRoot.setSelectedId (1, juce::sendNotificationSync);
+        keys.setKey (-1, false);
         CHECK (view.loops[1].key == -1, "key can be set to unknown");
         click (keys.autoKey);
-        CHECK (keys.keyRoot.getSelectedId() == (view.loops[1].key < 0 ? 1 : (view.loops[1].key + (view.loops[1].keyMajor ? 3 : 0)) % 12 + 2),
-               "auto detects again");
+        CHECK (view.loops[1].key == keys.detectedKey && keys.autoKey.isOn()
+                   && keys.keyRoot.label == ui::LoopPanel::rootName (keys.shownRoot()), "auto detects again");
         click (root.loopPanel.close);
 
         // loop panel and slice editor
         click (root.orbs, root.orbs.orbBounds (0).getCentre().translated (0.f, root.orbs.orbBounds (0).getHeight() * 0.47f));
         CHECK (root.ctx.selectedLoop == 0 && root.loopPanel.isVisible() && root.strip.isVisible(), "clicking a circle opens its panel");
+        CHECK (root.orbs.loadedSlots().size() == 1 && ! root.orbs.tools[0].isVisible(), "loop settings show that loop alone");
         auto& panel = root.loopPanel;
         snapshot (*editor, "09_loop_transient");
         click (panel.modes[2]);
@@ -585,6 +587,21 @@ int main (int argc, char** argv)
             snapshot (*editor, "11b_strip_zoom");
             strip.setView (0.0, 1.0);
         }
+        {
+            // a marker dragged moves on release, in one undo step
+            const int was = view.loops[0].starts[5];
+            const auto at = juce::Point<float> (strip.xOf (was), strip.area().getCentreY());
+            drag (strip, at, at.translated ((strip.xOf (view.loops[0].starts[6]) - at.x) * 0.5f, 0.f));
+            CHECK (view.loops[0].starts[5] > was && strip.selected == 5, "drag a marker");
+            click (root.undo);
+            CHECK (view.loops[0].starts[5] == was, "and undo puts it back");
+        }
+        click (panel.fold);
+        CHECK (panel.collapsed && panel.getHeight() == 226 && ! panel.apply.isVisible(), "slice settings fold away");
+        click (panel.fold);
+        click (root.foldStrip);
+        CHECK (! root.loopPanel.isVisible() && root.sequence.isVisible(), "the tab over the strip closes loop settings");
+        click (root.orbs, root.orbs.orbBounds (0).getCentre().translated (0.f, root.orbs.orbBounds (0).getHeight() * 0.47f));
         click (panel.close);
         CHECK (! root.loopPanel.isVisible() && root.sequence.isVisible(), "panel closes");
 

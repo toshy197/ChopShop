@@ -32,20 +32,25 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
     juce::Array<int> loadedSlots() const
     {
         juce::Array<int> s;
+        // loop settings open: only that loop
+        if (ctx.selectedLoop >= 0 && ctx.view.loops[(size_t) ctx.selectedLoop].loaded()) { s.add (ctx.selectedLoop); return s; }
         for (int i = 0; i < cs::kMaxLoops; ++i)
             if (ctx.view.loops[(size_t) i].loaded()) s.add (i);
         return s;
     }
+
+    float layoutHeight = 0.f;     // > 0: lay the circles out as if this tall (loop settings: room below for the hint)
 
     juce::Rectangle<float> orbBounds (int slot) const
     {
         const auto used = loadedSlots();
         const int index = used.indexOf (slot), n = juce::jmax (1, used.size());
         if (index < 0) return {};
-        const float d = juce::jmin ((float) getHeight() - 50.f, ((float) getWidth() - 16.f) / (float) n - 14.f);
+        const float h = layoutHeight > 0.f ? layoutHeight : (float) getHeight();
+        const float d = juce::jmin (h - 50.f, ((float) getWidth() - 16.f) / (float) n - 14.f);
         const float total = (float) n * d + (float) (n - 1) * 14.f;
         const float x = ((float) getWidth() - total) * 0.5f + (float) index * (d + 14.f);
-        return { x, ((float) getHeight() - 20.f - d) * 0.5f, d, d };   // room below for the loop's line
+        return { x, (h - 20.f - d) * 0.5f, d, d };   // room below for the loop's line
     }
 
     // sunflower layout: stable, evenly spread, order = slice order
@@ -130,9 +135,12 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
         lit = now;
     }
 
+    // a slice of a circle on screen (loop settings show one loop alone)
+    bool shows (cs::SliceRef ref) const { return cs::patterns::refExists (ctx.view, ref) && loadedSlots().contains (ref.loop); }
+
     void repaintDot (cs::SliceRef ref)
     {
-        if (cs::patterns::refExists (ctx.view, ref))
+        if (shows (ref))
             repaint (juce::Rectangle<float> (28.f, 28.f).withCentre (dotPosition (ref)).getSmallestIntegerContainer());
     }
 
@@ -216,8 +224,18 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             for (int i = 0; i < (int) loop.starts.size(); ++i)
                 g.drawEllipse (juce::Rectangle<float> (4.f, 4.f).withCentre (dotPosition ({ slot, i })), 0.8f);
 
-            drawLabel (g, loopLine (slot), b.toNearestInt().withY ((int) b.getBottom() + 14).withHeight (16).expanded (used.size() == 1 ? 60 : 6, 0),
-                       col::dim, 10.f, juce::Justification::centred);
+            if (ctx.selectedLoop == slot)   // loop settings: name and length, and what to do next
+            {
+                const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
+                drawLabel (g, loop.name + dot + juce::String (loop.source->length() / loop.source->sampleRate, 2) + " s",
+                           b.toNearestInt().withY ((int) b.getBottom() + 24).withHeight (16).expanded (60, 0), col::dim, 10.f,
+                           juce::Justification::centred);
+                drawLabel (g, "Select a slice below to edit its start point", b.toNearestInt().withY ((int) b.getBottom() + 52).withHeight (14).expanded (60, 0),
+                           col::faint, 9.5f, juce::Justification::centred);
+            }
+            else
+                drawLabel (g, loopLine (slot), b.toNearestInt().withY ((int) b.getBottom() + 14).withHeight (16).expanded (used.size() == 1 ? 60 : 6, 0),
+                           col::dim, 10.f, juce::Justification::centred);
         }
 
         // the sequence as a path through its slices
@@ -226,7 +244,7 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
         for (const auto& cell : ctx.view.pattern.cells)
         {
             const auto ref = cs::patterns::refOf (ctx.view, cell);
-            if (! cs::patterns::refExists (ctx.view, ref)) continue;
+            if (! shows (ref)) continue;
             const auto p = dotPosition (ref);
             if (started) path.lineTo (p);
             else path.startNewSubPath (p);
@@ -239,14 +257,14 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
         for (const auto& cell : ctx.view.pattern.cells)
         {
             const auto ref = cs::patterns::refOf (ctx.view, cell);
-            if (! cs::patterns::refExists (ctx.view, ref) || ref == lit) continue;
+            if (! shows (ref) || ref == lit) continue;
             const auto p = dotPosition (ref);
             g.setGradientFill ({ juce::Colours::white.withAlpha (0.2f), p, juce::Colours::white.withAlpha (0.f), p.translated (8.f, 0.f), true });
             g.fillEllipse (juce::Rectangle<float> (16.f, 16.f).withCentre (p));
             g.setColour (col::text);
             g.fillEllipse (juce::Rectangle<float> (7.f, 7.f).withCentre (p));
         }
-        if (cs::patterns::refExists (ctx.view, lit))
+        if (shows (lit))
         {
             const auto p = dotPosition (lit);
             const juce::Colour cyan (0xff5fe0ff);
@@ -257,7 +275,7 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             g.fillEllipse (juce::Rectangle<float> (10.f, 10.f).withCentre (p));
         }
 
-        if (hoverSlot >= 0)
+        if (hoverSlot >= 0 && ctx.selectedLoop < 0)
         {
             const auto t = toolArea (hoverSlot).toFloat();
             rbox (g, t, col::panel);
@@ -337,7 +355,7 @@ private:
     // The bar of tools across the bottom of a circle: replace, solo, mute, delete | settings.
     void showTools()
     {
-        const bool shown = hoverSlot >= 0 && ctx.view.loops[(size_t) hoverSlot].loaded();
+        const bool shown = hoverSlot >= 0 && ctx.view.loops[(size_t) hoverSlot].loaded() && ctx.selectedLoop < 0;
         const auto area = shown ? toolArea (hoverSlot) : juce::Rectangle<int>();
         for (int i = 0; i < kTools; ++i)
         {

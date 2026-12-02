@@ -13,7 +13,7 @@ namespace ui
 constexpr int kWidth = 1280, kHeight = 760;
 constexpr int kStageTop = 100;                 // the circles start below the top bar
 constexpr int kPanelTop = 520;                 // the lower panel on every tab
-constexpr int kTallPanelTop = 462;             // ... in loop settings
+constexpr int kTallPanelTop = 580;             // ... in loop settings: the slice strip
 constexpr int kBarTop = 716;                   // the footer
 
 namespace col
@@ -321,6 +321,24 @@ struct Btn : juce::Component, juce::SettableTooltipClient
     }
 };
 
+// The design's on / off switch: a pill with a knob. Disabled, it is drawn faded.
+struct Toggle : Btn
+{
+    void paint (juce::Graphics& g) override
+    {
+        const bool on = isOn && isOn();
+        const bool usable = ! isEnabledNow || isEnabledNow();
+        const auto r = getLocalBounds().toFloat();
+        const float d = r.getHeight() - 4.f;
+        g.setOpacity (usable ? 1.f : 0.45f);
+        g.setColour (on ? col::accent : col::line);
+        g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+        g.setColour (on ? juce::Colours::white : (isMouseOver() && usable ? col::soft : col::dim));
+        g.fillEllipse (juce::Rectangle<float> (d, d).withCentre ({ on ? r.getRight() - r.getHeight() * 0.5f : r.getX() + r.getHeight() * 0.5f,
+                                                                   r.getCentreY() }));
+    }
+};
+
 // A value edited by dragging up / down (or left / right as a bar). Double-click resets.
 // The value is normalised 0..1; the owner maps it.
 struct Drag : juce::Component, juce::SettableTooltipClient
@@ -347,6 +365,7 @@ struct Drag : juce::Component, juce::SettableTooltipClient
     bool frame = true;                // box: the border
     float points = 11.f;              // box: text size
     float disc = 19.f;                // mini: the knob's size
+    juce::Colour boxFill = col::panel;   // box: the fill
     bool over = false, held = false;
 
     void paint (juce::Graphics& g) override
@@ -436,7 +455,7 @@ struct Drag : juce::Component, juce::SettableTooltipClient
             return;
         }
 
-        rbox (g, r.toFloat(), over || held ? col::panel.brighter (frame ? 0.f : 0.12f) : col::panel,
+        rbox (g, r.toFloat(), over || held ? boxFill.brighter (frame ? 0.f : 0.12f) : boxFill,
               ! frame ? juce::Colours::transparentBlack : over || held ? col::line.brighter (0.3f) : col::line, frame ? 4.f : 3.f);
         if (style == Style::bar)
         {

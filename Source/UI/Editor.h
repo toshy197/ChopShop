@@ -123,7 +123,7 @@ struct Root : juce::Component, juce::DragAndDropContainer, juce::FileDragAndDrop
     KeyboardView keyboard { ctx };
     EffectsView effects { ctx };
     std::array<TabBtn, 3> tabs;
-    Btn undo { "Undo", {} }, redo { "Redo", {} }, clear { "Clear All", {} };
+    Btn undo { "Undo", {} }, redo { "Redo", {} }, clear { "Clear All", {} }, foldStrip;
     std::unique_ptr<Overlay> overlay;
 
     int panelTop() const { return ctx.selectedLoop < 0 ? kPanelTop : kTallPanelTop; }

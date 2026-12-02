@@ -1,6 +1,7 @@
 #pragma once
 
-// Browser for the user's own loop folder.
+// The sample library: the user's own loop folder, its sub-folders as categories. Layout as the
+// design file (docs/ui-layout.md, Sample library), without its tags.
 #include "Theme.h"
 #include "../Core/AudioFiles.h"
 #include "../Core/Slicer.h"
@@ -9,35 +10,54 @@ namespace ui
 {
 struct LibraryPanel : juce::Component, juce::ListBoxModel
 {
+    static constexpr int kRowH = 54;
+
     Context& ctx;
     juce::TextEditor search;
     juce::ListBox list;
-    Btn folder { "Choose folder", {} }, upload { "Open file", {} }, close { "X", {} },
-        stretch { "Stretch previews to project BPM", {} };
+    Btn folder { "Choose folder", {} }, upload { "Open file", {} }, close;
+    Toggle stretch;
     juce::String category;
     std::vector<cs::LibraryEntry> rows;
     juce::StringArray categories;
     juce::Array<int> counts;
+    juce::File previewing;            // the file whose preview plays
     int target;                       // loop slot to fill, -1 = first free
     int seen = -1;
     juce::uint32 lastReload = 0;
-    bool stretchPreviews = true;
+    inline static bool stretchPreviews = true;
     std::function<void()> done;
     std::unique_ptr<juce::FileChooser> chooser;
 
     LibraryPanel (Context& c, int slot) : ctx (c), target (slot)
     {
         search.setTextToShowWhenEmpty ("Search sounds", col::dim);
+        search.setFont (pt (11.f));
+        search.setIndents (38, 11);
+        search.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff14132a));
+        search.setColour (juce::TextEditor::outlineColourId, juce::Colour (0xff3a3760));
+        search.setColour (juce::TextEditor::focusedOutlineColourId, col::accent);
+        search.setColour (juce::TextEditor::textColourId, col::text);
         search.onTextChange = [this] { reload(); };
         list.setModel (this);
-        list.setRowHeight (46);
+        list.setRowHeight (kRowH);
         list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+        list.getVerticalScrollBar().setColour (juce::ScrollBar::thumbColourId, col::thumb);
+        list.getViewport()->setScrollBarThickness (7);
 
+        for (auto* b : { &folder, &upload }) b->text (11.f, col::text);
+        folder.setTooltip (ctx.proc.library.folder() == juce::File() ? juce::String ("Pick the folder with your loops")
+                                                                      : ctx.proc.library.folder().getFullPathName());
+        close.glyph = &icons::close;
+        close.look = Btn::Look::bare;
+        close.glyphScale = 18.f / iconSize (icons::close).x;
+        close.setTooltip ("Close");
         folder.onClick = [this] { chooseFolder(); };
         upload.onClick = [this] { chooseFile(); };
         close.onClick = [this] { finish(); };
-        stretch.isOn = [this] { return stretchPreviews; };
-        stretch.onClick = [this] { stretchPreviews = ! stretchPreviews; };
+        stretch.isOn = [] { return stretchPreviews; };
+        stretch.onClick = [] { stretchPreviews = ! stretchPreviews; };
+        stretch.setTooltip ("Previews play at the project tempo");
 
         for (auto* comp : std::initializer_list<juce::Component*> { &search, &list, &folder, &upload, &close, &stretch })
             addAndMakeVisible (comp);
@@ -80,6 +100,29 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
         return true;
     }
 
+    // A loop of that name is loaded already.
+    bool isAdded (const cs::LibraryEntry& e) const
+    {
+        for (auto& l : ctx.view.loops)
+            if (l.loaded() && l.name == e.name) return true;
+        return false;
+    }
+
+    void togglePreview (const juce::File& f)
+    {
+        if (f == previewing)
+        {
+            ctx.proc.stopFilePreview();
+            previewing = juce::File();
+        }
+        else
+        {
+            ctx.proc.previewFile (f, stretchPreviews);
+            previewing = f;
+        }
+        list.repaint();
+    }
+
     void chooseFolder()
     {
         chooser = std::make_unique<juce::FileChooser> ("Choose your loop folder", ctx.proc.library.folder());
@@ -91,6 +134,7 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
             if (self != nullptr && f.isDirectory())
             {
                 self->ctx.proc.setLibraryFolder (f);
+                self->folder.setTooltip (f.getFullPathName());
                 self->reload();
             }
         });
@@ -106,25 +150,54 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
         });
     }
 
-    juce::Rectangle<int> categoryRow (int i) const { return { 10, 58 + i * 28, 170, 26 }; }
+    // Category rows in the sidebar, 43 apart; row 0 is every sound.
+    juce::Rectangle<int> categoryRow (int i) const { return { 12, 85 + i * 43, 160, 34 }; }
 
     void paint (juce::Graphics& g) override
     {
-        box (g, getLocalBounds(), col::panel);
-        drawText (g, "Sample Library", { 16, 10, 170, 28 }, col::text, 15.f, juce::Justification::centredLeft, true);
-        for (int i = 0; i <= categories.size() && categoryRow (i).getBottom() < getHeight() - 40; ++i)
+        rbox (g, getLocalBounds().toFloat(), col::panel, juce::Colour (0xff4a466d), 8.f);
+        drawLabel (g, "Sample Library", { 22, 24, 180, 24 }, col::text, 15.f, juce::Justification::centredLeft, Weight::semibold);
+        g.setColour (col::line);
+        g.fillRect (1, 72, getWidth() - 2, 1);
+        g.fillRect (184, 73, 1, 429);
+        g.fillRect (1, 502, getWidth() - 2, 1);
+
+        // sidebar
+        for (int i = 0; i <= categories.size() && categoryRow (i).getBottom() < 500; ++i)
         {
             const auto name = i == 0 ? juce::String() : categories[i - 1];
             const auto r = categoryRow (i);
-            if (name == category) box (g, r, col::raised);
-            drawText (g, i == 0 ? juce::String ("All") : name, r.reduced (10, 0), col::text, 13.f, juce::Justification::centredLeft);
-            drawText (g, juce::String (i == 0 ? ctx.proc.library.size() : counts[i - 1]), r.reduced (10, 0), col::dim, 12.f, juce::Justification::centredRight);
+            const bool on = name == category;
+            if (on) rbox (g, r.toFloat(), col::on, col::accent, 5.f);
+            drawIconAt (g, i == 0 ? icons::allSounds : icons::folder, { (float) r.getX() + 20.f, (float) r.getCentreY() }, on ? col::accent : col::dim,
+                        14.f / iconSize (icons::folder).x);
+            drawLabel (g, i == 0 ? juce::String ("All sounds") : name, { r.getX() + 37, r.getY(), 90, r.getHeight() }, on ? col::text : col::soft, 10.5f);
+            drawLabel (g, juce::String (i == 0 ? ctx.proc.library.size() : counts[i - 1]), { r.getRight() - 50, r.getY(), 38, r.getHeight() },
+                       col::dim, 9.5f, juce::Justification::centredRight);
         }
+
+        // column heads
+        for (auto [text, x] : { std::pair<const char*, int> { "Name", 248 }, std::pair<const char*, int> { "Tempo", 437 },
+                                std::pair<const char*, int> { "Key", 511 }, std::pair<const char*, int> { "Preview", 594 } })
+            drawLabel (g, text, { x, 86, 100, 14 }, col::dim, 9.f);
+
         if (ctx.proc.library.size() == 0)
-            drawText (g, ctx.proc.library.folder() == juce::File() ? "No folder yet. Pick one with your own loops: sub-folders become categories."
-                                                                    : "No audio files in that folder.",
-                      list.getBounds(), col::dim, 13.f);
-        drawText (g, ctx.proc.library.folder().getFullPathName(), { 16, getHeight() - 32, 360, 24 }, col::dim, 11.f, juce::Justification::centredLeft);
+            drawLabel (g, ctx.proc.library.folder() == juce::File() ? "No folder yet. Pick one with your own loops: sub-folders become categories."
+                                                                     : "No audio files in that folder.",
+                       list.getBounds(), col::dim, 11.f, juce::Justification::centred);
+
+        // footer
+        const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
+        const int n = ctx.proc.library.size(), folders = categories.size();
+        drawLabel (g, juce::String (n) + (n == 1 ? " sound" : " sounds") + dot + juce::String (folders) + (folders == 1 ? " folder" : " folders"),
+                   { 22, 516, 300, 16 }, col::dim, 9.5f);
+        drawLabel (g, "Stretch previews to project BPM", { 600, 516, 270, 16 }, col::soft, 10.f, juce::Justification::centredRight);
+    }
+
+    // the search field's magnifier, over the field
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        drawIconAt (g, icons::search, { 234.f, 36.f }, col::dim, 16.f / iconSize (icons::search).x);
     }
 
     void mouseUp (const juce::MouseEvent& e) override
@@ -139,13 +212,17 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
 
     void resized() override
     {
-        search.setBounds (196, 10, getWidth() - 196 - 280, 28);
-        upload.setBounds (getWidth() - 272, 10, 90, 28);
-        folder.setBounds (getWidth() - 176, 10, 124, 28);
-        close.setBounds (getWidth() - 40, 10, 28, 28);
-        list.setBounds (196, 50, getWidth() - 206, getHeight() - 90);
-        stretch.setBounds (getWidth() - 240, getHeight() - 34, 228, 26);
+        search.setBounds (214, 18, 376, 36);
+        upload.setBounds (608, 18, 100, 36);
+        folder.setBounds (718, 18, 132, 36);
+        close.setBounds (966, 23, 26, 26);
+        list.setBounds (196, 108, 816, 392);
+        stretch.setBounds (958, 515, 38, 19);
     }
+
+    // inside a row, from the list's left edge
+    static juce::Rectangle<int> playBox()  { return { 8, 12, 30, 30 }; }
+    static juce::Rectangle<int> addBox()   { return { 713, 12, 78, 30 }; }
 
     int getNumRows() override { return (int) rows.size(); }
 
@@ -153,37 +230,48 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
     {
         if (row < 0 || row >= (int) rows.size()) return;
         const auto& e = rows[(size_t) row];
-        if (selected) { g.setColour (col::raised); g.fillRect (0, 0, w, h); }
-        box (g, { 4, 8, 30, 30 }, col::raised);
-        drawText (g, ">", { 4, 8, 30, 30 }, col::text, 14.f);
-        drawText (g, e.name, { 44, 6, 260, 18 }, col::text, 13.f, juce::Justification::centredLeft);
-        drawText (g, e.category, { 44, 24, 260, 16 }, col::dim, 11.f, juce::Justification::centredLeft);
-        drawText (g, e.analysed ? juce::String (juce::roundToInt (e.bpm)) + " BPM" : juce::String ("..."), { 310, 0, 70, h }, col::text, 12.f);
-        drawText (g, e.analysed ? cs::keyName (e.key, e.keyMajor) : juce::String(), { 382, 0, 60, h }, col::text, 12.f);
-        g.setColour (col::accent.withAlpha (0.55f));
-        const float x0 = 452.f, width = (float) w - x0 - 76.f;
+        const bool playing = e.file == previewing;
+        const bool added = isAdded (e);
+        if (selected || playing) rbox (g, juce::Rectangle<float> (0.f, 1.5f, (float) w - 4.f, (float) h - 3.f), juce::Colour (0xff1f1d33),
+                                       juce::Colours::transparentBlack, 4.f);
+
+        const auto pb = playBox().toFloat();
+        rbox (g, pb, playing ? col::on : col::panel, playing ? col::accent : col::line, 4.f);
+        drawIconAt (g, playing ? icons::pause : icons::play, pb.getCentre(), playing ? col::text : col::soft,
+                    (playing ? 11.f : 10.f) / iconSize (playing ? icons::pause : icons::play).y);
+
+        drawLabel (g, e.name, { 52, 8, 180, 18 }, col::text, 11.f);
+        drawLabel (g, e.category, { 52, 27, 180, 14 }, col::dim, 9.5f);
+        drawLabel (g, e.analysed ? juce::String (juce::roundToInt (e.bpm)) + " BPM" : juce::String ("..."), { 241, 0, 70, h }, col::soft, 10.5f);
+        drawLabel (g, e.analysed ? (e.key < 0 ? juce::String::fromUTF8 ("\xe2\x80\x94") : cs::keyName (e.key, e.keyMajor)) : juce::String(),
+                   { 315, 0, 70, h }, col::soft, 10.5f);
+
+        // the thumbnail, mirrored like a waveform
+        g.setColour (playing ? col::accent : col::accent.withAlpha (0.5f));
+        const float x0 = 398.f, width = 285.f, mid = (float) h * 0.5f;
         for (int i = 0; i < (int) e.peaks.size(); ++i)
         {
-            const float ph = juce::jmax (1.f, e.peaks[(size_t) i] * 34.f);
-            g.fillRect (x0 + width * (float) i / (float) e.peaks.size(), (float) h * 0.5f - ph * 0.5f,
-                        juce::jmax (1.f, width / (float) e.peaks.size()), ph);
+            const float ph = juce::jmax (1.f, e.peaks[(size_t) i] * 27.f);
+            g.fillRect (x0 + width * (float) i / (float) e.peaks.size(), mid - ph * 0.5f, juce::jmax (1.f, width / (float) e.peaks.size()), ph);
         }
-        box (g, { w - 66, 9, 56, 28 }, col::raised);
-        drawText (g, "Add", { w - 66, 9, 56, 28 }, col::text, 12.f);
+
+        const auto ab = addBox().toFloat();
+        rbox (g, ab, added ? col::panel : col::lane, col::line, 4.f);
+        drawLabel (g, added ? "Added" : "Add", addBox(), added ? col::dim : col::text, 10.5f, juce::Justification::centred);
     }
 
     void listBoxItemClicked (int row, const juce::MouseEvent& e) override
     {
         if (row < 0 || row >= (int) rows.size()) return;
-        const auto file = rows[(size_t) row].file;
+        const auto& entry = rows[(size_t) row];
         const auto local = e.getEventRelativeTo (&list).getPosition();
-        const int width = list.getVisibleRowWidth();
-        if (local.x < 40) ctx.proc.previewFile (file, stretchPreviews);
-        else if (local.x > width - 70) load (file);
+        const int y = local.y - list.getRowPosition (row, true).getY();
+        if (playBox().expanded (4).contains (local.x, y)) togglePreview (entry.file);
+        else if (addBox().contains (local.x, y) && ! isAdded (entry)) load (entry.file);
     }
     void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override
     {
-        if (row >= 0 && row < (int) rows.size()) load (rows[(size_t) row].file);
+        if (row >= 0 && row < (int) rows.size() && ! isAdded (rows[(size_t) row])) load (rows[(size_t) row].file);
     }
 };
 }

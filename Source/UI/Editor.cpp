@@ -9,6 +9,11 @@ Root::Root (ChopShopProcessor& p) : ctx (p)
                                                                 &macros, &loopPanel, &undo, &redo, &clear })
         addAndMakeVisible (comp);
     addChildComponent (addSample);
+    addChildComponent (foldStrip);
+    foldStrip.glyph = &icons::chevronUp;
+    foldStrip.glyphScale = 10.f / iconSize (icons::chevronUp).x;
+    foldStrip.setTooltip ("Close the loop settings");
+    foldStrip.onClick = [this] { selectLoop (-1); };
     addSample.onClick = [this] { openLibrary (-1); };
     undo.label = redo.label = {};
     undo.glyph = &icons::undo;
@@ -46,6 +51,7 @@ Root::Root (ChopShopProcessor& p) : ctx (p)
     orbs.selectLoop = [this] (int slot) { selectLoop (slot); };
     orbs.replaceLoop = [this] (int slot) { openLibrary (slot); };
     loopPanel.closed = [this] { selectLoop (-1); };
+    loopPanel.layoutChanged = [this] { resized(); };
     loopPanel.chooseReplacement = [this] (int slot) { openLibrary (slot); };
     sequence.openPresets = [this] { openPresets(); };
     sequence.openRndClear = [this] { openRndClear(); };
@@ -88,7 +94,7 @@ void Root::openLibrary (int slot)
     auto panel = std::make_unique<LibraryPanel> (ctx, slot);
     const juce::Component::SafePointer<Root> self (this);
     panel->done = [self] { if (self != nullptr) self->dismissOverlay(); };
-    showOverlay (std::move (panel), { 190, 90, 900, 580 }, true);
+    showOverlay (std::move (panel), { 130, 103, 1020, 552 }, true);
 }
 
 void Root::openGuide()
@@ -132,6 +138,7 @@ void Root::refresh()
     const bool editing = ctx.selectedLoop >= 0;
     loopPanel.setVisible (editing);
     strip.setVisible (editing);
+    foldStrip.setVisible (editing);
     sequence.setVisible (! editing && tab == Tab::sequence);
     keyboard.setVisible (! editing && tab == Tab::keyboard);
     effects.setVisible (! editing && tab == Tab::effects);
@@ -140,7 +147,9 @@ void Root::refresh()
 
     // between the loop column on the left and the macro knobs on the right; left of the loop panel
     const int top_ = panelTop();
-    const auto orbArea = editing ? juce::Rectangle<int> (0, kStageTop, 830, top_ - kStageTop)
+    // editing: the one circle at the size of the main screen, left of the loop panel
+    orbs.layoutHeight = editing ? (float) (kPanelTop - kStageTop) : 0.f;
+    const auto orbArea = editing ? juce::Rectangle<int> (0, kStageTop, 790, top_ - kStageTop)
                                  : juce::Rectangle<int> (290, kStageTop, 700, top_ - kStageTop);
     if (orbs.getBounds() != orbArea) orbs.setBounds (orbArea);
     if (info.getBounds() != juce::Rectangle<int> (0, 120, 250, top_ - 120)) info.setBounds (0, 120, 250, top_ - 120);
@@ -244,7 +253,8 @@ void Root::resized()
     backdrop.panelTop = panel;
     top.setBounds (0, 0, kWidth, 116);
     top.setInterceptsMouseClicks (false, true);   // the circles behind its empty parts stay clickable
-    loopPanel.setBounds (838, 122, 434, panel - 126);
+    loopPanel.setBounds (650, 113, 510, loopPanel.preferredHeight());
+    foldStrip.setBounds (620, kTallPanelTop - 9, 40, 17);
     const juce::Rectangle<int> lower (0, panel, kWidth, kBarTop - panel);
     strip.setBounds (lower);
     sequence.setBounds (lower);
