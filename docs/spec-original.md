@@ -2,7 +2,7 @@
 
 A VST3 slicer-sampler (JUCE 8.0.4, C++17) that re-creates the **function and workflow** of Virtual Riot's SuperSlicer (Lunacy). Own name; no SuperSlicer / Virtual Riot branding, assets or sounds.
 
-**Status note.** The original handoff described a finished and tested v2 core. Those files did not survive; only the v1 sources did. Everything below is the target specification, not a record of what exists. What was built, and every decision made since, is in README.md.
+**Status note.** The original handoff described a finished and tested v2 core. Those files did not survive; only the v1 sources did. Everything below is the target specification, not a record of what exists. What was built is in README.md; every decision made since is in docs/decisions.md.
 
 ## Architecture
 

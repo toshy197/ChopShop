@@ -1,0 +1,37 @@
+# Decisions
+
+Choices that the specification and the design file do not settle. They may differ from what you expect.
+
+## Sound and behaviour
+
+- **Randomness is repeatable.** Chance, Nudge and Rnd Pitch come from a hash of the pass, the step and a salt. Each pass of the loop differs from the last, but the same state always renders the same audio. Dragging to the DAW gives exactly what you heard, and dragging twice gives the same file.
+- **Content we wrote ourselves:** the guide grooves, the preset rhythms and slice patterns, effect ranges and defaults, and duck depth and release.
+- **Inferred from tooltips:** Nudge's "neighbouring slice" below 75 %, how far Tight cuts or fades, the meaning of *Shift by slice*, and custom scales made by clicking notes.
+- **Key** is stored as the minor tonic, so C Maj and A Min count as the same key when matching. The Min/Maj choice only changes the name shown.
+- **Tempo detection** assumes the loop is 1, 2, 4, 8 or 16 bars of 4/4, and picks the tempo closest to 130 BPM within 70–180.
+- **Transient slicing** uses an energy-rise detector. It can miss onsets that do not raise the overall level, such as a legato vocal or a hat over a held bass.
+- **Pitch per step** (cell pitch and Rnd Pitch) is resampling, so a higher pitch also makes the slice shorter. Loop pitch, key matching and tempo use the time-stretcher instead.
+- **Cutting a cell:**
+  - The second part remembers where in the slice it starts, in beats of the loop's own tempo. Host tempo changes, ÷2 and ×2 keep the two parts joined. A loop that is not time-stretched is measured at the host tempo of the moment of the cut.
+  - At the cut, the first part runs on by the de-click time and fades out while the second part fades in, so there is no dip.
+  - Swing that starts the second part late also moves it on in the audio, so no bit of sound repeats.
+  - Fades keep their place. Gate, pitch, gain, repeats and bus sends are copied to both parts.
+  - A part that gets another slice (Shuffle, *Slices*, a slice dropped on it) plays that slice from its start.
+- **In order** (versions 0.3 to 0.8.1) is gone. Projects laid out with it still play as saved.
+- **Grid size:** a bar must be a whole number of grid steps. Odd time signatures make the grid finer instead of drifting against the host.
+- **Idle effects sleep.** An effect chain whose input and output have been silent (below −120 dB) for 4 s stops processing until sound arrives. A delay's flutter then resumes from where it stopped instead of having moved on.
+- **The editor redraws only what changed:** the playhead strip, the sounding slice's dot, and knobs the host moved. Nothing is redrawn while nothing happens.
+
+## Interface (1.0 and later)
+
+- The layout follows the design file (`docs/ui-layout.md`). Where the design shows something the app can't truthfully show, the app wins:
+  - Waveforms show the audio each cell really plays; a short slice fills only the start of a long cell.
+  - Cell colours follow the slice number (early slices cyan, late ones pink).
+  - The view bar's thumb shows the part of the lane in view.
+  - The lines between used slices on the circle join them in cell order.
+- The selected cell's bar follows the selected cell instead of staying at the design's fixed place (owner's choice, 2026-12-02).
+- The cell bar keeps a lock button, so it is wider than in the design.
+- The circle's tool bar shows on hover only. The grid settings button is lit while the settings show.
+- Icons are the design file's SVG exports. Strokes keep their pixel width when an icon is drawn smaller or larger, as the design's icons do at their different sizes.
+- The "Drum" toggle in slice settings is drawn as in the design but disabled; what it should do is unknown (owner's choice, 2026-12-02).
+- The library has no tags (owner's choice, 2026-12-02).
