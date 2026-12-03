@@ -211,6 +211,7 @@ void Root::tick()
     top.tick();
     orbs.tick();
     if (sequence.isVisible()) sequence.tick();
+    if (loopPanel.isVisible()) loopPanel.tick();
     if (keyboard.isVisible()) keyboard.tick();
     if (macros.isVisible()) macros.tick();
 }

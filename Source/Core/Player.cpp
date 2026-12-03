@@ -127,6 +127,7 @@ void Player::reset()
     lastLoop = -1;
     lastSlice = -1;
     voicesActive = 0;
+    loopPreviewing = -1;
 }
 
 void Player::preview (SliceRef ref, float semis, float gainDb, bool bus1, bool bus2, float skipBeats, float slideBeats) noexcept
@@ -336,6 +337,7 @@ void Player::start (const Project& pr, const Macros& m, const Event& e)
     Voice v;
     v.active = true;
     v.loop = e.ref.loop;
+    v.slice = e.ref.slice;
     v.audioId = src.id;
     v.sample = src.sample;
     v.pos = pos;
@@ -611,8 +613,13 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
     render (pr, out, cursor, n);
     renderGuide (pr, out, cursor, n);
 
-    int active = 0;
-    for (auto& v : voices) active += v.active ? 1 : 0;
+    int active = 0, wholeLoop = -1;
+    for (auto& v : voices)
+    {
+        active += v.active ? 1 : 0;
+        if (v.active && v.lane == Lane::preview && v.slice < 0 && v.release < 0) wholeLoop = v.loop;
+    }
     voicesActive = active;
+    loopPreviewing = wholeLoop;
 }
 }

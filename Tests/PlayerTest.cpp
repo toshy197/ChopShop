@@ -387,6 +387,15 @@ static void testSlideAndDrum()
     addCell (pr, 0, 1, 0);
     addCell (pr, 1, 1, 3);
     CHECK (near (run (pr, {}, kBar).at ((int) kStep + 400), 0.4f), "drum: the next hit cuts the ring");
+
+    Player q;                                        // a whole loop being auditioned can be asked about and stopped
+    q.prepare (kTestSr);
+    q.preview ({ 0, -1 });
+    run (pr, {}, 512, 512, false, {}, &q);
+    CHECK (q.previewingLoop() == 0, "loop preview: reported while it plays");
+    q.stopPreview();
+    run (pr, {}, 1024, 512, false, {}, &q);
+    CHECK (q.previewingLoop() == -1, "loop preview: stopped");
 }
 
 static void testMidiOnly()

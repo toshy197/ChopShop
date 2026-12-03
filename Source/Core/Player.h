@@ -59,6 +59,7 @@ public:
     int playingLoop() const noexcept    { return lastLoop.load(); }
     int playingSlice() const noexcept   { return lastSlice.load(); }
     int activeVoices() const noexcept   { return voicesActive.load(); }
+    int previewingLoop() const noexcept { return loopPreviewing.load(); }   // a whole loop being auditioned, or -1
 
 private:
     enum class Lane { sequencer, midi, preview };
@@ -67,7 +68,7 @@ private:
     {
         bool active = false;
         Lane lane = Lane::sequencer;
-        int note = -1, loop = 0;
+        int note = -1, loop = 0, slice = -1;
         uint64_t audioId = 0;
         const Sample* sample = nullptr;   // revalidated against the project every block
         double pos = 0.0, end = 0.0, rate = 1.0;
@@ -128,7 +129,7 @@ private:
     std::atomic<float> previewSemis { 0.0f }, previewGain { 1.0f }, previewSkip { 0.0f }, previewSlide { 0.0f };
     std::atomic<int> previewSends { 0 };   // bit 0: bus 1, bit 1: bus 2
     std::atomic<float> playhead { -1.0f };
-    std::atomic<int> lastLoop { -1 }, lastSlice { -1 }, voicesActive { 0 };
+    std::atomic<int> lastLoop { -1 }, lastSlice { -1 }, voicesActive { 0 }, loopPreviewing { -1 };
 };
 
 

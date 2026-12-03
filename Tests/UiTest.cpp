@@ -615,7 +615,20 @@ int main (int argc, char** argv)
         CHECK (root.ctx.selectedLoop == 0 && root.loopPanel.isVisible() && root.strip.isVisible(), "clicking a circle opens its panel");
         CHECK (root.orbs.loadedSlots().size() == 1 && ! root.orbs.tools[0].isVisible(), "loop settings show that loop alone");
         auto& panel = root.loopPanel;
-        snapshot (*editor, "09_loop_transient");
+        {
+            // Play in loop settings: a second click stops the loop instead of starting it again
+            juce::AudioBuffer<float> buf (2, 256);
+            juce::MidiBuffer midi;
+            click (panel.play);
+            proc.processBlock (buf, midi);
+            root.tick();
+            CHECK (proc.engine.player.previewingLoop() == 0 && panel.shownPlaying, "loop Play plays the loop and shows pause");
+            click (panel.play);
+            proc.processBlock (buf, midi);
+            proc.processBlock (buf, midi);
+            root.tick();
+            CHECK (proc.engine.player.previewingLoop() == -1 && ! panel.shownPlaying, "a second click stops it");
+        }        snapshot (*editor, "09_loop_transient");
         click (panel.modes[2]);
         CHECK (panel.pendingCount == 16 && view.loops[0].starts.size() == 8, "pending slicing previews the count");
         snapshot (*editor, "10_loop_fixed");

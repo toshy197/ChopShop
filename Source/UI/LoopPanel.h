@@ -90,7 +90,7 @@ struct LoopPanel : juce::Component
         iconButton (fold, icons::chevronUp, 11.f, "Fold the slice settings away");
         play.glyph = &icons::play;
         play.glyphScale = 11.f / iconSize (icons::play).x;
-        play.setTooltip ("Play the loop");
+        play.setTooltip ("Play the loop; click again to stop");
         for (auto* b : { &solo, &mute, &half, &twice, &clearRange, &autoKey, &keyRoot, &keyScale, &minGap })
             b->text (10.5f, col::text);
         apply.text (11.f, col::text);
@@ -104,7 +104,13 @@ struct LoopPanel : juce::Component
         mute.onClick = [this] { editLoop ([] (cs::Loop& l) { l.mute = ! l.mute; }); };
         remove.onClick = [this] { ctx.proc.shared.removeLoop (ctx.selectedLoop); ctx.sync(); if (closed) closed(); };
         close.onClick = [this] { if (closed) closed(); };
-        play.onClick = [this] { ctx.proc.engine.player.preview ({ ctx.selectedLoop, -1 }); };
+        // a second click stops the loop instead of starting it again
+        play.onClick = [this]
+        {
+            auto& player = ctx.proc.engine.player;
+            if (player.previewingLoop() == ctx.selectedLoop && ctx.selectedLoop >= 0) player.stopPreview();
+            else player.preview ({ ctx.selectedLoop, -1 });
+        };
         half.onClick = [this] { editLoop ([] (cs::Loop& l) { l.tempo = juce::jmax (20.0, l.tempo * 0.5); }); };
         twice.onClick = [this] { editLoop ([] (cs::Loop& l) { l.tempo = juce::jmin (400.0, l.tempo * 2.0); }); };
         half.setTooltip ("Halve the tempo: the loop counts as twice as long in beats");
@@ -346,6 +352,17 @@ struct LoopPanel : juce::Component
         for (auto* child : getChildren()) child->repaint();
     }
 
+    // Play shows pause while the loop is heard, and stops it when clicked
+    bool shownPlaying = false;
+    void tick()
+    {
+        const bool on = ctx.selectedLoop >= 0 && ctx.proc.engine.player.previewingLoop() == ctx.selectedLoop;
+        if (on == shownPlaying) return;
+        shownPlaying = on;
+        play.glyph = on ? &icons::pause : &icons::play;
+        play.glyphScale = (on ? 10.f : 11.f) / iconSize (*play.glyph).x;
+        play.repaint();
+    }
     // Reload the pending settings when a different loop (or a newly sliced one) is shown.
     void refresh()
     {

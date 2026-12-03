@@ -1,6 +1,6 @@
 # Status
 
-## Verification (2026-12-03, v1.3.0)
+## Verification (2026-12-03, v1.3.1)
 
 | Check | Result |
 |---|---|
