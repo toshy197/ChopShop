@@ -81,12 +81,12 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 **MIDI only**
 - The *MIDI only* button under *Slices* keeps the sequence silent while the DAW (or *Play*) runs, so slices played from a MIDI clip do not double up with it. It is a plugin parameter, saved with the DAW project. *Drag Audio to DAW* still renders the sequence.
 
-**Interface (1.0)**
+**Interface**
 - Laid out from the design file: a loop column on the left (name, tempo, key, slice count, *+ Add loop*, loop count), the circles in a corner frame, the five Performance knobs, and the sequence below.
 - The sliders button right of the length lock shows or hides the grid settings (Swing through the lock), to keep the bar tidy.
 - The selected cell has its fade and gate handles and a bar with bus sends, pitch, repeats, gate, gain, lock, shuffle, copy and delete.
 - Icons are the design file's SVG exports (`Resources/icons`). The font is Inter. Both are built into the plugin.
-- The Keyboard and Effects tabs, the loop settings and the library keep their earlier layout in the new colours and font until they are designed.
+- Since 1.1 every screen follows the design file: the Keyboard and Effects tabs, the loop settings and slice strip, the library and the popovers.
 
 **Getting audio out**
 - *Drag Audio to DAW* renders the sequence with effects to a 24-bit WAV, plus a 2 s tail. Right-click it to choose 1, 2, 4 or 8 passes.
