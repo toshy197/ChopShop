@@ -52,6 +52,27 @@ static void snapshot (ChopShopEditor& editor, const char* name)
     juce::PNGImageFormat().writeImageToStream (image, out);
 }
 
+static void writeImage (const juce::Image& image, const juce::String& name)
+{
+    if (shots == File()) return;
+    const auto file = shots.getChildFile (name + ".png");
+    file.deleteFile();
+    juce::FileOutputStream out (file);
+    juce::PNGImageFormat().writeImageToStream (image, out);
+}
+
+// WCAG contrast ratio of two colours, 1 to 21
+static double contrast (juce::Colour a, juce::Colour b)
+{
+    auto luminance = [] (juce::Colour c)
+    {
+        auto lin = [] (double v) { return v <= 0.03928 ? v / 12.92 : std::pow ((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * lin (c.getFloatRed()) + 0.7152 * lin (c.getFloatGreen()) + 0.0722 * lin (c.getFloatBlue());
+    };
+    const double x = luminance (a), y = luminance (b);
+    return (std::max (x, y) + 0.05) / (std::min (x, y) + 0.05);
+}
+
 static void makeLibrary (const File& root)
 {
     auto write = [&] (const char* path, std::shared_ptr<Sample> s)
@@ -118,7 +139,7 @@ int main (int argc, char** argv)
     const auto libDir = temp.getChildFile ("lib");
     makeLibrary (libDir);
 
-    ChopShopEditor::rememberScale = false;   // the size the user picked stays out of the tests
+    ChopShopEditor::rememberSettings = false;   // the size and theme the user picked stay out of the tests
     {
         ChopShopProcessor proc (temp.getChildFile ("settings"));
         proc.setPlayConfigDetails (0, 2, kSr, 256);
@@ -154,6 +175,24 @@ int main (int argc, char** argv)
                 CHECK (editor->getWidth() == 3840 && editor->getHeight() == 2280, "interface at 300 %");
                 click (settings->sizes[2]);
                 CHECK (editor->getWidth() == 1280, "and back to 100 %");
+
+                // themes: every one listed, a click repaints everything in it, the default comes back
+                CHECK (settings->themeChips.size() == (int) ui::themes().size() && settings->themeChips[0]->isOn(),
+                       "Settings lists the themes, the default chosen");
+                CHECK (settings->getHeight() == ui::SettingsPanel::preferredHeight() && settings->getBottom() < ui::kHeight,
+                       "the theme list fits in the panel and the window");
+                const auto defaultSpace = ui::col::space;
+                click (*settings->themeChips[1]);
+                const auto shot = editor->createComponentSnapshot (editor->getLocalBounds());
+                const bool backdrop = shot.getPixelAt (1276, 250) == ui::col::space || shot.getPixelAt (1250, 262) == ui::col::space;
+                CHECK (ui::activeTheme.name == "Akane" && ui::col::space != defaultSpace && settings->themeChips[1]->isOn()
+                           && ! settings->themeChips[0]->isOn() && backdrop,
+                       "a theme chip switches the colours on screen");
+                CHECK (root.strip.startBox.findColour (juce::TextEditor::backgroundColourId) == ui::col::lane,
+                       "the strip's start box takes the theme too");
+                click (*settings->themeChips[0]);
+                CHECK (ui::activeTheme.name == "Default" && ui::col::space == defaultSpace, "and back to the default");
+                CHECK (! ui::setTheme ("No such theme") && ui::activeTheme.name == "Default", "an unknown theme name gives the default");
             }
             root.closeOverlay();
         }
@@ -880,6 +919,56 @@ int main (int argc, char** argv)
             root.tick();
             root.orbs.mouseMove (mouse (root.orbs, { 350.f, 30.f }, { 350.f, 30.f }, {}));
             snapshot (*editor, "16_design_state");
+
+            // every theme on six screens, half size, in one sheet; and the main screen at full size
+            int number = 0;
+            for (const auto& theme : ui::themes())
+            {
+                editor->setTheme (theme.name);
+                const auto file = "17_theme_" + juce::String (number++).paddedLeft ('0', 2) + "_" + theme.name.toLowerCase().replaceCharacter (' ', '_');
+                juce::Image sheet (juce::Image::RGB, 1280, 1140, true);
+                {
+                    juce::Graphics g (sheet);
+                    int shotIndex = 0;
+                    auto put = [&]
+                    {
+                        const auto image = editor->createComponentSnapshot (editor->getLocalBounds());
+                        if (shotIndex == 0) writeImage (image, file);
+                        g.drawImage (image, juce::Rectangle<float> ((float) (shotIndex % 2) * 640.f, (float) (shotIndex / 2) * 380.f, 640.f, 380.f));
+                        ++shotIndex;
+                    };
+                    root.setTab (ui::Tab::sequence);
+                    root.ctx.selectedCell = 6;
+                    root.refresh();
+                    root.orbs.mouseMove (mouse (root.orbs, { 350.f, 30.f }, { 350.f, 30.f }, {}));
+                    put();
+                    root.selectLoop (0);
+                    put();
+                    root.setTab (ui::Tab::keyboard);
+                    put();
+                    root.setTab (ui::Tab::effects);
+                    put();
+                    root.setTab (ui::Tab::sequence);
+                    root.openPresets();
+                    put();
+                    root.openSettings();
+                    put();
+                    root.closeOverlay();
+                }
+                writeImage (sheet, file + "_sheet");
+
+                // the colours text sits on: readable in every theme
+                const auto& c = ui::activeTheme;
+                const double ratios[] { contrast (c.text, c.space), contrast (c.soft, c.panel), contrast (c.dim, c.lower),
+                                        contrast (c.accent, c.panel), contrast (c.warn, c.lane), contrast (c.sliceA, c.lane),
+                                        contrast (c.sliceB, c.lane), contrast (c.sliceC, c.lane) };
+                std::printf ("theme %-13s text %.1f  soft %.1f  dim %.1f  accent %.1f  warn %.1f  slices %.1f %.1f %.1f\n",
+                             theme.name.toRawUTF8(), ratios[0], ratios[1], ratios[2], ratios[3], ratios[4], ratios[5], ratios[6], ratios[7]);
+                CHECK (ratios[0] >= 7.0 && ratios[1] >= 4.5 && ratios[2] >= 3.5 && ratios[3] >= 3.0 && ratios[4] >= 3.0
+                           && std::min ({ ratios[5], ratios[6], ratios[7] }) >= 1.8,
+                       ("theme " + theme.name + ": text, labels, accent and slices stand out").toRawUTF8());
+            }
+            editor->setTheme ("Default");
         }
     }
 

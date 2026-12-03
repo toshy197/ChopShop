@@ -125,8 +125,10 @@ struct Root : juce::Component, juce::DragAndDropContainer, juce::FileDragAndDrop
     std::array<TabBtn, 3> tabs;
     Btn undo { "Undo", {} }, redo { "Redo", {} }, clear { "Clear All", {} }, foldStrip;
     std::unique_ptr<Overlay> overlay;
-    std::function<float()> scale;           // the interface size, set by the editor
+    std::function<float()> scale;           // the interface size and theme, set by the editor
     std::function<void (float)> setScale;
+    std::function<juce::String()> theme;
+    std::function<void (const juce::String&)> setTheme;
 
     int panelTop() const { return ctx.selectedLoop < 0 ? kPanelTop : kTallPanelTop; }
 
@@ -163,17 +165,21 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     bool keyStateChanged (bool isKeyDown) override;
 
-    // The interface size, 0.5 to 3, kept in a settings file for every project. Tests turn it off.
+    // The interface size, 0.5 to 3, and the colour theme, kept in a settings file for every project.
+    // Tests turn the file off.
     float scale() const { return (float) getWidth() / (float) ui::kWidth; }
     void setScale (float s);
-    static inline bool rememberScale = true;
+    void setTheme (const juce::String& name);   // every open window of the plugin takes it
+    static inline bool rememberSettings = true;
 
     ui::LookAndFeel look;
     std::unique_ptr<ui::Root> root;
 
 private:
     void timerCallback() override;
+    void restyle();   // after a theme change
     static juce::PropertiesFile::Options settingsFile();
+    static inline juce::Array<ChopShopEditor*> openEditors;
     bool spaceHeld = false;
     juce::TooltipWindow tooltips { this };
 

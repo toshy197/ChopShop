@@ -59,18 +59,51 @@ struct DragAudioButton : juce::Component, juce::SettableTooltipClient
 };
 
 //==============================================================================
-// The Guide menu: 234 x 413 under the Guide dropdown, as the design.
-// Settings, from the button beside Drag Audio. For now the interface size, in fixed steps; it is
-// remembered for every project.
+// Settings, from the button beside Drag Audio: the interface size in fixed steps, and the colour
+// theme. Both are remembered for every project.
+// A theme in the list: its palette as a strip of colour, then its name.
+struct ThemeChip : Btn
+{
+    std::vector<juce::Colour> swatch;
+
+    void paint (juce::Graphics& g) override
+    {
+        const bool on = isOn && isOn();
+        const auto r = getLocalBounds().toFloat();
+        rbox (g, r, on ? col::on : (isMouseOver() ? col::panel.brighter (0.08f) : col::panel), on ? col::accent : col::line);
+        const auto strip = juce::Rectangle<float> (10.f, r.getCentreY() - 5.f, 30.f, 10.f);
+        if (swatch.size() > 1)
+        {
+            juce::ColourGradient fill (swatch.front(), strip.getX(), 0.f, swatch.back(), strip.getRight(), 0.f, false);
+            for (size_t i = 1; i + 1 < swatch.size(); ++i)
+                fill.addColour ((double) i / (double) (swatch.size() - 1), swatch[i]);
+            g.setGradientFill (fill);
+            g.fillRoundedRectangle (strip, 3.f);
+        }
+        g.setColour (col::line);
+        g.drawRoundedRectangle (strip.expanded (0.5f), 3.5f, 1.f);
+        drawLabel (g, label, getLocalBounds().withTrimmedLeft (50).withTrimmedRight (6), on ? col::hot : col::soft, 10.5f);
+    }
+};
+
 struct SettingsPanel : Popover
 {
     static constexpr float kSizes[] { 0.5f, 0.75f, 1.f, 1.25f, 1.5f, 1.75f, 2.f, 2.5f, 3.f };
+    static constexpr int kThemesTop = 172;   // the first row of themes
     std::array<Btn, 9> sizes;   // one per entry of kSizes
+    juce::OwnedArray<ThemeChip> themeChips;   // one per entry of themes()
     std::function<float()> scale;
     std::function<void (float)> setScale;
+    std::function<juce::String()> theme;
+    std::function<void (const juce::String&)> chooseTheme;
 
-    SettingsPanel (std::function<float()> current, std::function<void (float)> apply)
-        : Popover ("Settings", false), scale (std::move (current)), setScale (std::move (apply))
+    // the panel's height for every theme in two columns
+    static int preferredHeight() { return kThemesTop + 34 * (((int) themes().size() + 1) / 2) + 10; }
+
+    SettingsPanel (std::function<float()> current, std::function<void (float)> apply,
+                   std::function<juce::String()> currentTheme, std::function<void (const juce::String&)> applyTheme)
+        : Popover ("Settings", false), scale (std::move (current)), setScale (std::move (apply)),
+          theme (std::move (currentTheme)), chooseTheme (std::move (applyTheme))
     {
         for (size_t i = 0; i < sizes.size(); ++i)
         {
@@ -83,20 +116,37 @@ struct SettingsPanel : Popover
             b.onClick = [this, s] { if (setScale) setScale (s); for (auto& o : sizes) o.repaint(); };
             addAndMakeVisible (b);
         }
+        for (const auto& t : themes())
+        {
+            auto* b = themeChips.add (new ThemeChip());
+            const auto name = t.name;
+            b->label = name;
+            b->swatch = t.swatch;
+            b->setTooltip ("Colour theme: " + name);
+            b->isOn = [this, name] { return theme && theme().equalsIgnoreCase (name); };
+            b->onClick = [this, name] { if (chooseTheme) chooseTheme (name); };
+            addAndMakeVisible (b);
+        }
     }
     void paint (juce::Graphics& g) override
     {
         Popover::paint (g);
         drawLabel (g, "Interface size", { 16, 48, 200, 16 }, col::dim, 10.f);
+        g.setColour (col::divider);
+        g.fillRect (16, 140, getWidth() - 32, 1);
+        drawLabel (g, "Theme", { 16, 148, 200, 16 }, col::dim, 10.f);
     }
     void resized() override
     {
         placeClose (14.f, 18, 16);
         for (size_t i = 0; i < sizes.size(); ++i)
             sizes[i].setBounds (16 + 66 * (int) (i % 5), 72 + 34 * (int) (i / 5), 60, 26);
+        const int w = (getWidth() - 32 - 8) / 2;
+        for (int i = 0; i < themeChips.size(); ++i)
+            themeChips[i]->setBounds (16 + (w + 8) * (i % 2), kThemesTop + 34 * (i / 2), w, 28);
     }
 };
-
+// The Guide menu: 234 x 413 under the Guide dropdown, as the design.
 struct GuidePanel : Popover
 {
     Context& ctx;
@@ -132,7 +182,7 @@ struct GuidePanel : Popover
     void paint (juce::Graphics& g) override
     {
         Popover::paint (g);
-        g.setColour (juce::Colour (0xff333155));
+        g.setColour (col::divider);
         g.fillRect (16, 306, getWidth() - 32, 1);
     }
     void resized() override

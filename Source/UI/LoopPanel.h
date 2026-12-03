@@ -166,7 +166,7 @@ struct LoopPanel : juce::Component
         tempo.pixels = 600.f;
 
         sensitivity.style = count.style = Drag::Style::bar;
-        sensitivity.boxFill = count.boxFill = col::lane;
+        sensitivity.boxFill = count.boxFill = &col::lane;
         sensitivity.get = [this] { return pending.sensitivity; };
         sensitivity.set = [this] (float v, const juce::ModifierKeys&) { pending.sensitivity = v; recount(); };
         pendingValue (count, 1, cs::kMaxSlices, 1.0, [this] { return (double) pending.fixedCount; },
@@ -214,7 +214,7 @@ struct LoopPanel : juce::Component
         for (auto* d : { &pitch, &gain, &tempo, &gridBpm, &gridDiv, &from, &to, &declick })
         {
             d->points = 10.5f;
-            d->boxFill = col::lane;
+            d->boxFill = &col::lane;
         }
 
         for (auto* comp : std::initializer_list<juce::Component*> { &wave, &replace, &solo, &mute, &remove, &close, &play, &half, &twice,
@@ -437,7 +437,7 @@ struct LoopPanel : juce::Component
 
     void paint (juce::Graphics& g) override
     {
-        rbox (g, getLocalBounds().toFloat(), col::panel, juce::Colour (0xff4a466d), 8.f);
+        rbox (g, getLocalBounds().toFloat(), col::panel, col::edge, 8.f);
         const auto& l = loop();
         if (! l.loaded()) return;
         const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
@@ -537,15 +537,22 @@ struct WaveStrip : juce::Component
     juce::TextEditor startBox;
     double viewStart = 0.0, viewEnd = 1.0;   // the part of the loop shown, as fractions of its length
 
+    // the start box's colours from the theme; again when the theme changes
+    void colourStartBox()
+    {
+        startBox.setColour (juce::TextEditor::backgroundColourId, col::lane);
+        startBox.setColour (juce::TextEditor::outlineColourId, col::line);
+        startBox.setColour (juce::TextEditor::focusedOutlineColourId, col::accent);
+        startBox.setColour (juce::TextEditor::textColourId, col::text);
+        startBox.applyColourToAllText (col::text);
+    }
+    void lookAndFeelChanged() override { colourStartBox(); }
     WaveStrip (Context& c, LoopPanel& p) : ctx (c), panel (p)
     {
         setWantsKeyboardFocus (true);
         startBox.setJustification (juce::Justification::centred);
         startBox.setFont (pt (10.5f));
-        startBox.setColour (juce::TextEditor::backgroundColourId, col::lane);
-        startBox.setColour (juce::TextEditor::outlineColourId, col::line);
-        startBox.setColour (juce::TextEditor::focusedOutlineColourId, col::accent);
-        startBox.setColour (juce::TextEditor::textColourId, col::text);
+        colourStartBox();
         startBox.setTooltip ("Where the selected slice starts, in seconds (or type ms). Enter applies.");
         startBox.onReturnKey = [this] { applyStart(); };
         startBox.onEscapeKey = [this] { showStart(); };
@@ -732,7 +739,7 @@ struct WaveStrip : juce::Component
         {
             const float x = xOf (startOf (i));
             if (x < a.getX() || x > a.getRight()) continue;
-            g.setColour (i == movingMarker ? col::accent : juce::Colour (0xff2b2946));
+            g.setColour (i == movingMarker ? col::accent : col::grid);
             g.fillRect (x, a.getY() + 1.f, i == movingMarker ? 1.5f : 1.f, a.getHeight() - 2.f);
         }
         if (selected >= 0 && selected < n)
@@ -749,7 +756,7 @@ struct WaveStrip : juce::Component
             g.setColour (col::warn);
             g.fillRect (rangeX (start) - 0.5f, a.getY(), 1.f, a.getHeight());
             const auto h = handle (start);
-            rbox (g, h, juce::Colour (0xff3a1f3f), col::warn, 4.f);
+            rbox (g, h, col::grip, col::warn, 4.f);
             drawLabel (g, juce::String::fromUTF8 ("\xe2\x80\xb9\xe2\x80\xba"), h.toNearestInt(), col::warn, 9.f, juce::Justification::centred);
         }
     }

@@ -256,12 +256,12 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget, juce::TooltipClient
                     for (int k = 0; k < c.repeats; ++k)
                         drawWave (g, *l.source, (int) a, (int) (a + heard),
                                   { r.getX() + (float) k * hit, 40.f, (hit - 1.f) * (float) (heard / span), 56.f }, 1.f,
-                                  colour.withAlpha (k == 0 ? 1.f : 0.65f), juce::Colour (0xff08070f));
+                                  colour.withAlpha (k == 0 ? 1.f : 0.65f), col::rim);
                 }
 
                 // what the gate removes; lighter on the selected cell, which the design fills whole
                 const float gate = 1.f - shownGate * (1.f - c.gate);
-                g.setColour (juce::Colours::black.withAlpha (selected ? 0.3f : 0.55f));
+                g.setColour (col::shade.withAlpha (selected ? 0.3f : 0.55f));
                 for (int k = 0; k < c.repeats; ++k)
                     g.fillRect (r.getX() + (float) k * hit + hit * gate, kTop, hit * (1.f - gate), h - kTop);
 
@@ -325,7 +325,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget, juce::TooltipClient
                 if (const auto tab = slideTab (i); c.pid >= 0 && ! tab.isEmpty())   // <>: slide the audio
                 {
                     const bool on = hoverZone == Zone::slide || zone == Zone::slide;
-                    g.setColour (on ? col::accent.withAlpha (0.35f) : juce::Colour (0xff1b1930));
+                    g.setColour (on ? col::accent.withAlpha (0.35f) : col::well);
                     g.fillRoundedRectangle (tab, 3.f);
                     g.setColour (col::accent);
                     g.drawRoundedRectangle (tab, 3.f, 1.f);
@@ -355,11 +355,11 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget, juce::TooltipClient
             g.drawRect (r, 2.f);
         }
 
-        // the playhead: a cyan glow, a white line and a head on top
+        // the playhead: a glow in the first slice colour (cyan), a line in the text colour and a head on top
         if (shownHead >= 0.f)
         {
             const float x = xOfStep (shownHead);
-            g.setColour (juce::Colour (0xff5fe0ff).withAlpha (0.35f));
+            g.setColour (col::lit.withAlpha (0.35f));
             g.fillRect (x - 2.f, 0.f, 5.f, h);
             g.setColour (col::text);
             g.fillRect (x, 0.f, 1.5f, h);
@@ -817,7 +817,7 @@ struct RndClearPanel : Popover
         const char* names[] { "Fades", "Gates", "Repeats", "Slice pitch", "Everything", "Bus FX" };
         for (int i = 0; i < 6; ++i)
             drawLabel (g, names[i], { 16, rowY (i), 90, 29 }, col::text, 10.f);
-        g.setColour (juce::Colour (0xff333155));
+        g.setColour (col::divider);
         g.fillRect (16, 223, getWidth() - 32, 1);
         g.fillRect (16, 274, getWidth() - 32, 1);
     }
@@ -1077,8 +1077,7 @@ struct PresetPanel : Popover
         drawLabel (g, pat::presetName (preset), { 16, r.getY() + 7, 220, 13 }, selected ? col::text : col::soft, 10.f);
 
         // the hits on the preset's own length; slice patterns colour each slice
-        static const juce::Colour palette[] { col::accent, juce::Colour (0xff5fe0ff), juce::Colour (0xff9d7bff),
-                                              juce::Colour (0xffff6fb5), juce::Colour (0xff6a84ff) };
+        const auto& palette = activeTheme.marks;
         cs::Pattern shape;
         shape.division = pat::presetDivision (preset);
         shape.bars = pat::presetBars (preset);

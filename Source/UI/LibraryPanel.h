@@ -34,8 +34,8 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
         search.setTextToShowWhenEmpty ("Search sounds", col::dim);
         search.setFont (pt (11.f));
         search.setIndents (38, 11);
-        search.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff14132a));
-        search.setColour (juce::TextEditor::outlineColourId, juce::Colour (0xff3a3760));
+        search.setColour (juce::TextEditor::backgroundColourId, col::inset);
+        search.setColour (juce::TextEditor::outlineColourId, col::frame);
         search.setColour (juce::TextEditor::focusedOutlineColourId, col::accent);
         search.setColour (juce::TextEditor::textColourId, col::text);
         search.onTextChange = [this] { reload(); };
@@ -155,7 +155,7 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
 
     void paint (juce::Graphics& g) override
     {
-        rbox (g, getLocalBounds().toFloat(), col::panel, juce::Colour (0xff4a466d), 8.f);
+        rbox (g, getLocalBounds().toFloat(), col::panel, col::edge, 8.f);
         drawLabel (g, "Sample Library", { 22, 24, 180, 24 }, col::text, 15.f, juce::Justification::centredLeft, Weight::semibold);
         g.setColour (col::line);
         g.fillRect (1, 72, getWidth() - 2, 1);
@@ -232,7 +232,7 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
         const auto& e = rows[(size_t) row];
         const bool playing = e.file == previewing;
         const bool added = isAdded (e);
-        if (selected || playing) rbox (g, juce::Rectangle<float> (0.f, 1.5f, (float) w - 4.f, (float) h - 3.f), juce::Colour (0xff1f1d33),
+        if (selected || playing) rbox (g, juce::Rectangle<float> (0.f, 1.5f, (float) w - 4.f, (float) h - 3.f), col::picked,
                                        juce::Colours::transparentBlack, 4.f);
 
         const auto pb = playBox().toFloat();

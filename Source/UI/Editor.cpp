@@ -121,7 +121,7 @@ void Root::openScales()
 
 void Root::openSettings()
 {
-    showOverlay (std::make_unique<SettingsPanel> (scale, setScale), { 16, 54, 360, 154 }, false);
+    showOverlay (std::make_unique<SettingsPanel> (scale, setScale, theme, setTheme), { 16, 54, 360, SettingsPanel::preferredHeight() }, false);
 }
 
 void Root::togglePlay()
@@ -219,7 +219,7 @@ void Root::tick()
 void Backdrop::paint (juce::Graphics& g)
 {
     g.fillAll (col::space);
-    g.setColour (col::dim);
+    g.setColour (col::star);
     for (size_t i = 0; i < stars.size(); ++i)
         g.fillRect (stars[i].x, stars[i].y, i % 7 == 0 ? 2.f : 1.f, i % 7 == 0 ? 2.f : 1.f);
 
@@ -314,21 +314,26 @@ void Root::filesDropped (const juce::StringArray& files, int x, int y)
 //==============================================================================
 ChopShopEditor::ChopShopEditor (ChopShopProcessor& p) : AudioProcessorEditor (p)
 {
+    float s = 1.f;
+    if (rememberSettings)
+    {
+        juce::PropertiesFile settings (settingsFile());
+        s = juce::jlimit (0.5f, 3.f, (float) settings.getDoubleValue ("scale", 1.0));
+        ui::setTheme (settings.getValue ("theme", "Default"));
+    }
+    look.apply();
     setLookAndFeel (&look);
+    openEditors.add (this);
     root = std::make_unique<ui::Root> (p);
     addAndMakeVisible (*root);
     setResizable (true, true);
     setResizeLimits (ui::kWidth / 2, ui::kHeight / 2, ui::kWidth * 3, ui::kHeight * 3);
     getConstrainer()->setFixedAspectRatio ((double) ui::kWidth / ui::kHeight);
-    float s = 1.f;
-    if (rememberScale)
-    {
-        juce::PropertiesFile settings (settingsFile());
-        s = juce::jlimit (0.5f, 3.f, (float) settings.getDoubleValue ("scale", 1.0));
-    }
     setSize (juce::roundToInt (ui::kWidth * s), juce::roundToInt (ui::kHeight * s));
     root->scale = [this] { return scale(); };
     root->setScale = [this] (float v) { setScale (v); };
+    root->theme = [] { return ui::activeTheme.name; };
+    root->setTheme = [this] (const juce::String& name) { setTheme (name); };
 
     // Space plays and stops from the plugin window. The editor takes the keyboard focus when clicked.
     setWantsKeyboardFocus (true);
@@ -349,10 +354,29 @@ void ChopShopEditor::setScale (float s)
 {
     s = juce::jlimit (0.5f, 3.f, s);
     setSize (juce::roundToInt (ui::kWidth * s), juce::roundToInt (ui::kHeight * s));
-    if (! rememberScale) return;
+    if (! rememberSettings) return;
     juce::PropertiesFile settings (settingsFile());
     settings.setValue ("scale", (double) s);
     settings.saveIfNeeded();
+}
+
+void ChopShopEditor::setTheme (const juce::String& name)
+{
+    ui::setTheme (name);
+    for (auto* e : openEditors) e->restyle();
+    if (! rememberSettings) return;
+    juce::PropertiesFile settings (settingsFile());
+    settings.setValue ("theme", ui::activeTheme.name);
+    settings.saveIfNeeded();
+}
+
+// The theme's colours into JUCE's widgets, then every component hears of it (the strip's start box
+// takes its colours again) and repaints.
+void ChopShopEditor::restyle()
+{
+    look.apply();
+    sendLookAndFeelChange();
+    repaint();
 }
 
 void ChopShopEditor::timerCallback()
@@ -386,6 +410,7 @@ bool ChopShopEditor::keyStateChanged (bool isKeyDown)
 
 ChopShopEditor::~ChopShopEditor()
 {
+    openEditors.removeFirstMatchingValue (this);
     stopTimer();
     root.reset();
     setLookAndFeel (nullptr);

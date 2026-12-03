@@ -210,14 +210,15 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
             const float scale = b.getWidth() / 370.f;
 
             // the design's radial fill: lighter near the upper left, darkest at 70 %, a little lighter at the rim
-            juce::ColourGradient fill (juce::Colour (0xff2a2447), b.getCentre().translated (-10.f * scale, -5.f * scale),
-                                       juce::Colour (0xff32204f), b.getCentre().translated (182.f * scale, -5.f * scale), true);
-            fill.addColour (0.45, juce::Colour (0xff211a3d));
-            fill.addColour (0.7, juce::Colour (0xff1b1236));
+            const auto& th = activeTheme;
+            juce::ColourGradient fill (th.orbA, b.getCentre().translated (-10.f * scale, -5.f * scale),
+                                       th.orbRim, b.getCentre().translated (182.f * scale, -5.f * scale), true);
+            fill.addColour (0.45, th.orbB);
+            fill.addColour (0.7, th.orbC);
             g.setGradientFill (fill);
             g.fillEllipse (b);
             const bool marked = ctx.selectedLoop == slot || hoverSlot == slot;
-            g.setColour (marked ? col::accent : juce::Colour (0xff7770b0));
+            g.setColour (marked ? col::accent : col::orbEdge);
             g.drawEllipse (b.expanded (0.6f), ctx.selectedLoop == slot ? 2.f : 1.2f);
 
             g.setColour (col::dot.withAlpha (loop.mute ? 0.25f : 0.62f));
@@ -253,13 +254,13 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
         g.setColour (col::accent.withAlpha (0.55f));
         g.strokePath (path, juce::PathStrokeType (1.f));
 
-        // the slices the sequence uses: white with a soft glow; the sounding one in cyan with a ring
+        // the slices the sequence uses: text-coloured with a soft glow; the sounding one (cyan by default) with a ring
         for (const auto& cell : ctx.view.pattern.cells)
         {
             const auto ref = cs::patterns::refOf (ctx.view, cell);
             if (! shows (ref) || ref == lit) continue;
             const auto p = dotPosition (ref);
-            g.setGradientFill ({ juce::Colours::white.withAlpha (0.2f), p, juce::Colours::white.withAlpha (0.f), p.translated (8.f, 0.f), true });
+            g.setGradientFill ({ col::glow.withAlpha (0.2f), p, col::glow.withAlpha (0.f), p.translated (8.f, 0.f), true });
             g.fillEllipse (juce::Rectangle<float> (16.f, 16.f).withCentre (p));
             g.setColour (col::text);
             g.fillEllipse (juce::Rectangle<float> (7.f, 7.f).withCentre (p));
@@ -267,10 +268,10 @@ struct Orbs : juce::Component, juce::DragAndDropTarget
         if (shows (lit))
         {
             const auto p = dotPosition (lit);
-            const juce::Colour cyan (0xff5fe0ff);
-            g.setGradientFill ({ cyan.withAlpha (0.3f), p, cyan.withAlpha (0.f), p.translated (14.f, 0.f), true });
+            const juce::Colour sounding = col::lit;
+            g.setGradientFill ({ sounding.withAlpha (0.3f), p, sounding.withAlpha (0.f), p.translated (14.f, 0.f), true });
             g.fillEllipse (juce::Rectangle<float> (28.f, 28.f).withCentre (p));
-            g.setColour (cyan);
+            g.setColour (sounding);
             g.drawEllipse (juce::Rectangle<float> (23.f, 23.f).withCentre (p), 1.f);
             g.fillEllipse (juce::Rectangle<float> (10.f, 10.f).withCentre (p));
         }
@@ -340,7 +341,7 @@ private:
         const auto colour = colourOf (ref);
         g.setColour (colour.withAlpha (0.35f));
         g.fillEllipse (juce::Rectangle<float> (22, 22).withCentre (p));
-        g.setColour (juce::Colours::white);
+        g.setColour (col::hot);
         g.drawEllipse (juce::Rectangle<float> (13, 13).withCentre (p), 1.5f);
         g.fillEllipse (juce::Rectangle<float> (7, 7).withCentre (p));
 

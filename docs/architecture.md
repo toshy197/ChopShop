@@ -34,7 +34,7 @@ third_party/               Signalsmith Stretch and Signalsmith Linear (MIT)
 
 | File | Area |
 |---|---|
-| `Theme.h` | Colours (`col::`), fonts (`pt`), `drawIcon`, `Btn`, `Drag` (the wheel moves one step for whole-number values), the shared `Context` |
+| `Theme.h` | Themes (`Theme`, `makeTheme`, `themes()`, `setTheme`) and the active one's colours (`col::`, references into `activeTheme`; widgets keep pointers to `col::` colours, never copies, so a switch shows on the next repaint), fonts (`pt`), `drawIcon`, `Btn`, `Drag` (the wheel moves one step for whole-number values), the shared `Context` |
 | `Icons.h` | Names for the SVG files in `Resources/icons` and their loader |
 | `Editor` | `Root`, `Backdrop` (stars and panels) |
 | `TopBar` | Top bar, including MIDI only |

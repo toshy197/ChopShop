@@ -17,7 +17,7 @@ Frames in the file:
 
 ## Colours
 
-They match `Source/UI/Theme.h`.
+The default theme's colours, as in the design file; they match `Theme {}` in `Source/UI/Theme.h`. The other themes are mixed from palettes (see `decisions.md`, "Themes (1.4)").
 
 | Use | Hex |
 |---|---|
@@ -51,7 +51,7 @@ Regions: top bar 0,0 1280 x 100; stage 0,100 1280 x 420; sequence panel 0,520 12
 |---|---|---|
 | Drag Audio to DAW | 16,16 156 x 30 | text at +12; icon 14 px at 149,24 |
 | Chevron (drag options) | 172,16 24 x 30 | icon 16 px |
-| Refresh | 202,16 30 x 30 | icon 16 px. Opens Settings (popover 16,54 360 x 154: "Interface size" chips 60 x 26, five a row) |
+| Refresh | 202,16 30 x 30 | icon 16 px. Opens Settings (popover 16,54 360 x 386: "Interface size" chips 60 x 26, five a row; a divider at y 140; "Theme" at 148; theme chips 160 x 28 in two columns from y 172, 34 apart, a 30 x 10 palette strip at x 10 and the name at x 50) |
 | "AUDIO + MIDI SLICER" | 16,59 | small caps, letter-spaced |
 | Transport block | 431,0 418 x 49 | Sound Lib icon 20 px at 446,14, text 474,16; Randomize text 721,16, icon 20 px at 813,14 |
 | Play / Pause | 591,0 98 x 69 | lighter fill; pause bars 6 x 22 at 629,23 and 644,23 |

@@ -51,7 +51,7 @@ struct CurveEditor : juce::Component
         // as the design: a dark field with a 4 x 3 grid, the curve, pink points
         const auto r = getLocalBounds().toFloat();
         rbox (g, r, col::lane, col::line, 3.f);
-        g.setColour (juce::Colour (0xff2b2946));
+        g.setColour (col::grid);
         for (int i = 1; i < 4; ++i) g.fillRect (r.getX() + r.getWidth() * (float) i / 4.f, r.getY() + 1.f, 1.f, r.getHeight() - 2.f);
         for (int i = 1; i < 3; ++i) g.fillRect (r.getX() + 1.f, r.getY() + r.getHeight() * (float) i / 3.f, r.getWidth() - 2.f, 1.f);
         const auto& pts = points();
@@ -261,13 +261,13 @@ struct FxSlotView : juce::Component
 
     void paint (juce::Graphics& g) override
     {
-        rbox (g, getLocalBounds().toFloat(), col::panel, juce::Colour (0xff3a3760), 6.f);
+        rbox (g, getLocalBounds().toFloat(), col::panel, col::frame, 6.f);
         g.setColour (col::dim);   // the grip: two columns of three dots
         for (int i = 0; i < 6; ++i)
             g.fillEllipse (11.f + 4.f * (float) (i % 2), 10.f + 4.f * (float) (i / 2), 2.f, 2.f);
         drawLabel (g, juce::String (slot + 1).paddedLeft ('0', 2), { 27, 8, 22, 14 }, col::dim, 10.f);
         if (used())
-            rbox (g, type.getBounds().toFloat(), juce::Colour (0xff221f3a), juce::Colours::transparentBlack, 4.f);
+            rbox (g, type.getBounds().toFloat(), col::field, juce::Colours::transparentBlack, 4.f);
         else if (picking)
             drawLabel (g, "Add effect", { 96, 9, 120, 16 }, col::text, 10.5f, juce::Justification::centredLeft, Weight::semibold);
         else

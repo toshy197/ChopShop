@@ -77,4 +77,27 @@ The owner sent hover texts from the original (2026-12-03). Behaviour follows the
   - Cut parts keep playing on from the right place (their start in the slice scales with the speed). Slides, pitch and the rest stay.
 - **The bar count** is now its own box (1–8, drag or wheel) where the design writes it: more bars repeat the pattern, fewer cut it off. Before 1.3, ÷2 and ×2 did this.
 - **Space** starts and stops the sequence from the plugin window while the DAW is stopped (the same as the Play button). While the DAW plays, the plugin leaves Space alone. On Windows, JUCE posts keys the plugin did not use to the host's window, so the DAW's own Space should still work. When Space is handled, its key-down and key-up are claimed too, so the host does not also get them. The editor takes the keyboard focus when clicked; text boxes keep Space for typing. When the DAW starts playing, the internal Play switches off, so stopping the DAW does not set the plugin's sequence running.
-- **Settings** opens from the button beside Drag Audio (the design's refresh icon stays). For now it holds the interface size: 50, 75, 100, 125, 150, 175, 200, 250 or 300 %. The size is kept for every project in `%APPDATA%\ChopShop\ChopShop.settings`. The window corner still resizes freely between 50 and 300 %.
+- **Settings** opens from the button beside Drag Audio (the design's refresh icon stays). It holds the interface size: 50, 75, 100, 125, 150, 175, 200, 250 or 300 %. The size is kept for every project in `%APPDATA%\ChopShop\ChopShop.settings`. The window corner still resizes freely between 50 and 300 %.
+
+## Themes (1.4)
+
+- **Eleven colour themes** in Settings, under the interface size: *Default* (the design file's colours, unchanged) and ten from the palettes the owner sent on 2026-12-03, in that order: Akane, Koke, Ruri, Kyoto dusk, Moss light, Aurora field, Low tide, Fuji morning, Plum ember, Shrine gate. The choice applies at once to every open ChopShop window and is kept with the size in `ChopShop.settings` (key `theme`, by name).
+- **How a palette becomes a theme** (`makeTheme` in `Theme.h`): each theme names a background, a border colour, the text, the accent, a warning colour and three slice colours. Every other colour (panels, lanes, labels, keys, the circles' fill...) is mixed from those in the same proportions as in the default theme. The palette's own stops are drawn as the strip beside each name in Settings.
+- **Light themes**: *Moss light* and *Fuji morning* are light (dark text on the light end of the palette); their names and mostly light palettes suggest it. The other eight are dark. On a light theme the sounding slice and the playhead's glow use the accent, because the first slice colour is too pale there. Gated audio and the page behind the library are washed with the background colour instead of darkened.
+- **Colours picked, not in the palettes** (palettes have no near-white text, no contrasting warning colour, and their darkest stops are often too dark for slices on a dark lane):
+
+| Theme | Background | Borders | Text | Accent | Warning (locked cells) | Slices |
+|---|---|---|---|---|---|---|
+| Akane | `#111327` | `#4c3954` picked | `#e7e3e4` picked | `#f44f62` | `#f6a04d` picked | `#e3aeb5` picked, `#f44f62`, `#9c5b9e` picked |
+| Koke | `#141e19` picked | `#42563c` picked | `#e4e8c8` picked | `#aab771` | `#e39a5b` picked | `#dde2b7`, `#aab771`, `#7a8d58` picked |
+| Ruri | `#101528` picked | `#283a70` picked | `#e4e8e4` | `#87aede` | `#f2a65a` picked | `#e4e8e4`, `#87aede`, `#5073c8` picked |
+| Kyoto dusk | `#0a1633` | `#1e3d6e` | `#f3e9df` picked | `#e66c27` | `#f2617a` picked | `#8294a8`, `#ebae7e`, `#e66c27` |
+| Moss light | `#dfe3d3` | `#a6b79c` | `#223225` | `#5d765d` | `#b5543c` picked | `#8fa587` picked, `#5d765d`, `#223225` |
+| Aurora field | `#050807` | `#204128` picked | `#e3eee6` picked | `#9bc79f` | `#e58fb0` picked | `#8aaedb`, `#9bc79f`, `#5c9a5c` picked |
+| Low tide | `#0a1a24` | `#25505c` picked | `#e4ece3` picked | `#86b1ac` | `#e8a26a` picked | `#c8d5c7`, `#86b1ac`, `#4f8d95` picked |
+| Fuji morning | `#f4eae2` | `#c0b7be` | `#2b3855` picked | `#5e6e95` picked | `#c8654c` picked | `#d9a08a` picked, `#9a92b0` picked, `#3e5079` |
+| Plum ember | `#1b090e` picked | `#501b1e` picked | `#e6e2ea` picked | `#8cbbc4` | `#e8c26a` picked | `#a95140` picked, `#bb866c`, `#8cbbc4` |
+| Shrine gate | `#10121e` | `#491f2b` picked | `#e9deda` picked | `#c57b71` | `#e8b04a` picked | `#924445` picked, `#c57b71`, `#e2d3ce` |
+
+  "Picked" colours are mixes of the palette's own stops (or of a stop with white or black), except the warnings, which are chosen to stand apart from the accent.
+- **Readability**: the UI test checks every theme for contrast (WCAG ratio): text on the background at least 7, button text on panels 4.5, labels on the lower panel 3.5, the accent on panels 3, the warning on the lane 3, each slice colour on the lane 1.8. It prints the ratios.

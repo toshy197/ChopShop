@@ -115,12 +115,12 @@ struct ScalePanel : Popover
                 if (isBlack (note) != black) continue;
                 const auto r = keyBounds (step).toFloat();
                 const bool in = (mask >> step) & 1;
-                g.setColour (black ? (in ? juce::Colour (0xff7370de) : juce::Colour (0xff1b182e))
-                                   : (in ? col::accent : juce::Colour (0xff403b5b)));
+                g.setColour (black ? (in ? col::scaleIn : col::scaleOut)
+                                   : (in ? col::accent : col::whiteOut));
                 g.fillRoundedRectangle (r, 2.f);
                 if (black) { g.setColour (col::panel); g.drawRoundedRectangle (r, 2.f, 1.f); }
                 drawLabel (g, juce::String::fromUTF8 (names[note]), r.toNearestInt().withTop ((int) r.getBottom() - (black ? 17 : 21)).withHeight (13),
-                           in ? juce::Colour (0xff2a2850) : col::dim, black ? 8.f : 10.f, juce::Justification::centred);
+                           in ? col::scaleInk : col::dim, black ? 8.f : 10.f, juce::Justification::centred);
             }
         drawLabel (g, "Custom note mask follows the loop key", { 16, 290, 300, 12 }, col::dim, 9.f);
     }

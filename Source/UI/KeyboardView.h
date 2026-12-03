@@ -18,9 +18,6 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
     static constexpr float kBlackW = 27.f, kBlackH = 73.f;
     static constexpr float kCellsX = 51.f, kCellsY = 46.f, kCellStep = 9.1875f, kCellW = 7.6f, kCellH = 10.f;
 
-    inline static const juce::Colour whiteKey { 0xff23213a }, whiteEdge { 0xff343155 }, blackEdge { 0xff343256 },
-                                      emptyCell { 0xff1e1c30 }, track { 0xff423f6b };
-
     Context& ctx;
     Btn shuffle { "Randomize keys", {} }, reset { "Reset keys", {} }, lower, higher;
     int firstKey = cs::kRootNote;              // MIDI note of the window's first key, always a C
@@ -168,7 +165,7 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         drawSlice (g, ref, { 454.f, 12.f, 268.f, 27.f }, colour);
 
         const juce::Rectangle<float> line (742.f, 21.f, 145.f, 2.f);
-        g.setColour (track);
+        g.setColour (col::keyTrack);
         g.fillRect (line);
         const float length = (float) juce::jmax (1, l.source->length());
         g.setColour (colour);
@@ -181,7 +178,7 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         for (int k = 0; k < cs::kKeys; ++k)
         {
             const auto ref = refOf (k);
-            g.setColour (held.test ((size_t) k) ? col::warn : ref.valid() ? colourOf (ref) : emptyCell);
+            g.setColour (held.test ((size_t) k) ? col::warn : ref.valid() ? colourOf (ref) : col::empty);
             g.fillRoundedRectangle (cell (k), 1.5f);
         }
         const auto first = cell (firstKey), last = cell (juce::jmin (cs::kKeys - 1, firstKey + kShown - 1));
@@ -196,12 +193,12 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
         const auto r = keyBounds (k);
         if (k >= cs::kKeys)                                  // past G10: no such MIDI note
         {
-            rbox (g, r, col::lower, black ? blackEdge : whiteEdge, 2.f);
+            rbox (g, r, col::lower, col::keyEdge, 2.f);
             return;
         }
         const auto ref = refOf (k);
         const bool lit = held.test ((size_t) k) || k == dropKey;
-        rbox (g, r, black ? col::lane : whiteKey, lit ? col::warn : k == focusKey() ? col::accent : black ? blackEdge : whiteEdge, 2.f);
+        rbox (g, r, black ? col::lane : col::raised, lit ? col::warn : k == focusKey() ? col::accent : col::keyEdge, 2.f);
         if (lit)
         {
             g.setColour (col::warn.withAlpha (0.25f));
@@ -213,7 +210,7 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
             const auto colour = lit ? col::warn : colourOf (ref);
             const float waveW = black ? 17.f : 29.6f, waveY = black ? 31.f : 68.f, waveH = black ? 16.f : 26.f;
             drawSlice (g, ref, juce::Rectangle<float> (waveW, waveH).withCentre ({ r.getCentreX(), r.getY() + waveY }), colour,
-                       juce::Colour (0xff08070f));
+                       col::rim);
             g.setColour (colour);
             g.fillRect (black ? juce::Rectangle<float> (r.getX(), r.getY() + 67.f, r.getWidth(), 6.f)
                               : juce::Rectangle<float> (r.getX(), r.getY() + 115.f, r.getWidth(), 7.f));

@@ -16,34 +16,212 @@ constexpr int kPanelTop = 520;                 // the lower panel on every tab
 constexpr int kTallPanelTop = 580;             // ... in loop settings: the slice strip
 constexpr int kBarTop = 716;                   // the footer
 
+// Every colour the interface draws with. The default theme is the design file's; the others are
+// made from a few colours of a palette each (makeTheme). One theme is active at a time, for every
+// window of the plugin; `col::` names its colours, so a switch shows at the next repaint.
+struct Theme
+{
+    juce::String name { "Default" };
+    bool light = false;                   // dark text on a light background
+    std::vector<juce::Colour> swatch { juce::Colour (0xff17162a), juce::Colour (0xff5a68ff), juce::Colour (0xffa6a9ff),
+                                       juce::Colour (0xff5fe0ff), juce::Colour (0xffff56e8) };   // shown in Settings
+
+    juce::Colour space   { 0xff0a0612 };   // background
+    juce::Colour panel   { 0xff17162a };   // buttons, boxes, popovers
+    juce::Colour raised  { 0xff23213a };
+    juce::Colour line    { 0xff3f3c66 };   // borders
+    juce::Colour accent  { 0xffa6a9ff };
+    juce::Colour text    { 0xffe9e9f7 };
+    juce::Colour soft    { 0xffb4b1ce };   // text on buttons and values
+    juce::Colour dim     { 0xff8582a8 };   // labels
+    juce::Colour faint   { 0xff605d80 };
+    juce::Colour warn    { 0xffff6fb5 };   // locked cells, the strip's range
+    juce::Colour lower   { 0xff111021 };   // lower panel
+    juce::Colour footer  { 0xff0d0c1c };
+    juce::Colour lane    { 0xff0d0b1a };   // sequence lane
+    juce::Colour step    { 0xff252238 };   // lane step lines
+    juce::Colour beat    { 0xff403c62 };   // lane beat lines
+    juce::Colour label   { 0xff676383 };   // lane bar.beat numbers
+    juce::Colour tag     { 0xffd4d0ef };
+    juce::Colour chosen  { 0xff282344 };   // selected cell
+    juce::Colour on      { 0xff34305a };   // a button that is on
+    juce::Colour bar     { 0xff1e1b33 };   // the selected cell's bar
+    juce::Colour barEdge { 0xff4d476f };
+    juce::Colour ring    { 0xff7773a5 };   // Pitch and Out dials
+    juce::Colour dot     { 0xff8c85b5 };   // every slice in a circle
+    juce::Colour play    { 0xff2a2753 };   // the transport button
+    juce::Colour track   { 0xff242039 };   // view bars
+    juce::Colour thumb   { 0xff67628e };
+
+    juce::Colour edge     { 0xff4a466d };   // popover and loop panel border
+    juce::Colour divider  { 0xff333155 };   // lines inside popovers
+    juce::Colour well     { 0xff1b1930 };   // small knob discs, the <> tab
+    juce::Colour knobEdge { 0xff57537f };
+    juce::Colour grid     { 0xff2b2946 };   // the shaper's grid, slice lines in the strip
+    juce::Colour frame    { 0xff3a3760 };   // effect slots, the library's search box
+    juce::Colour field    { 0xff221f3a };   // an effect slot's type box
+    juce::Colour inset    { 0xff14132a };   // the library's search box
+    juce::Colour picked   { 0xff1f1d33 };   // the library's selected row
+    juce::Colour grip     { 0xff3a1f3f };   // the strip's range handles
+    juce::Colour keyEdge  { 0xff343155 };   // keyboard tab: key borders
+    juce::Colour empty    { 0xff1e1c30 };   // ... a key without a slice
+    juce::Colour keyTrack { 0xff423f6b };
+    juce::Colour scaleIn  { 0xff7370de };   // scale panel: a black key in the scale
+    juce::Colour scaleOut { 0xff1b182e };   // ... out of it
+    juce::Colour whiteOut { 0xff403b5b };   // ... a white key out of it
+    juce::Colour scaleInk { 0xff2a2850 };   // ... note names on keys in the scale
+    juce::Colour orbA { 0xff2a2447 }, orbB { 0xff211a3d }, orbC { 0xff1b1236 }, orbRim { 0xff32204f };   // a circle, centre to rim
+    juce::Colour orbEdge  { 0xff7770b0 };
+    juce::Colour sliceA { 0xff5fe0ff }, sliceB { 0xff5a68ff }, sliceC { 0xffff56e8 };   // along a loop
+    juce::Colour lit { 0xff5fe0ff };   // the sounding slice and the playhead's glow
+    std::array<juce::Colour, 5> marks { juce::Colour (0xffa6a9ff), juce::Colour (0xff5fe0ff), juce::Colour (0xff9d7bff),
+                                        juce::Colour (0xffff6fb5), juce::Colour (0xff6a84ff) };   // preset list: one per slice
+    juce::Colour hot   { 0xffffffff };   // strongest text: on a lit button, a held slider, the slice under the pointer
+    juce::Colour glow  { 0xffffffff };   // the halo round slices in use
+    juce::Colour shade { 0xff000000 };   // laid over: gated audio, the page behind the library
+    juce::Colour rim   { 0xff08070f };   // round waveforms
+    juce::Colour star  { 0xff8582a8 };
+};
+
+// A theme from a palette: B the background, L the borders (a darker colour of the palette on a dark
+// theme, a middle one on a light theme), X the text, A the accent, W the warning, and the three slice
+// colours. Everything else is mixed from those in the proportions the default theme has.
+inline Theme makeTheme (const char* name, bool light, std::initializer_list<juce::uint32> palette,
+                        juce::uint32 b, juce::uint32 l, juce::uint32 x, juce::uint32 a, juce::uint32 w,
+                        juce::uint32 s1, juce::uint32 s2, juce::uint32 s3)
+{
+    const juce::Colour B (b), L (l), X (x), A (a), W (w);
+    auto bl = [&] (float t) { return B.interpolatedWith (L, t); };                // background to border
+    auto lx = [&] (float t) { return L.interpolatedWith (X, light ? juce::jmin (1.f, t * 1.3f + 0.04f) : t); };   // border to text
+    auto tinted = [&] (float t, float toAccent) { return B.interpolatedWith (L.interpolatedWith (A, toAccent), t); };
+
+    Theme th;
+    th.name = name;
+    th.light = light;
+    th.swatch.clear();
+    for (auto c : palette) th.swatch.push_back (juce::Colour (c));
+
+    th.space = B;            th.lower = bl (0.17f);   th.footer = bl (0.10f);  th.lane = bl (0.09f);
+    th.panel = bl (0.28f);   th.raised = bl (0.48f);  th.line = L;             th.beat = L;
+    th.step = bl (0.49f);    th.track = bl (0.48f);   th.bar = bl (0.39f);
+    th.chosen = tinted (0.57f, 0.12f);   th.on = tinted (0.80f, 0.15f);   th.play = tinted (0.70f, 0.35f);
+    th.accent = A;           th.warn = W;             th.text = X;
+    th.soft = lx (0.70f);    th.dim = lx (0.42f);     th.faint = lx (0.19f);   th.label = lx (0.22f);
+    th.tag = lx (0.88f);     th.ring = lx (0.35f);    th.dot = lx (0.47f);     th.thumb = lx (0.25f);
+    th.barEdge = lx (0.08f);
+
+    th.edge = lx (0.06f);    th.divider = bl (0.78f); th.well = bl (0.35f);    th.knobEdge = lx (0.10f);
+    th.grid = bl (0.63f);    th.frame = bl (0.90f);   th.field = bl (0.47f);   th.inset = bl (0.24f);
+    th.picked = bl (0.40f);  th.grip = B.interpolatedWith (W, 0.22f);
+    th.keyEdge = bl (0.80f); th.empty = bl (0.38f);   th.keyTrack = lx (0.02f);
+    th.scaleIn = A.interpolatedWith (B, 0.25f);       th.scaleOut = bl (0.33f); th.whiteOut = bl (0.95f);
+    th.scaleInk = light ? B : bl (0.60f);
+    th.orbA = bl (0.62f);    th.orbB = bl (0.45f);    th.orbC = bl (0.33f);    th.orbRim = B.interpolatedWith (A, 0.25f);
+    th.orbEdge = lx (0.35f);
+    th.sliceA = juce::Colour (s1); th.sliceB = juce::Colour (s2); th.sliceC = juce::Colour (s3);
+    th.lit = light ? A : th.sliceA;   // the first slice colour is too pale on a light theme
+    th.marks = { A, th.sliceA, th.sliceB.interpolatedWith (th.sliceC, 0.5f), W, th.sliceB };
+    th.hot = light ? X.interpolatedWith (juce::Colours::black, 0.4f) : juce::Colours::white;
+    th.glow = juce::Colours::white;
+    th.shade = light ? B : juce::Colours::black;
+    th.rim = light ? lx (0.30f) : B.interpolatedWith (juce::Colours::black, 0.3f);
+    th.star = light ? bl (0.60f) : th.dim;
+    return th;
+}
+
+// The default first, then the owner's palettes, in the order they were sent. Colours not in a
+// palette (text white, warnings, lighter slice colours) are marked "picked" in docs/decisions.md.
+inline const std::vector<Theme>& themes()
+{
+    static const std::vector<Theme> all {
+        Theme {},
+        makeTheme ("Akane", false, { 0xffdcd7d8, 0xfff44f62, 0xff382442, 0xff111327 },
+                   0xff111327, 0xff4c3954, 0xffe7e3e4, 0xfff44f62, 0xfff6a04d, 0xffe3aeb5, 0xfff44f62, 0xff9c5b9e),
+        makeTheme ("Koke", false, { 0xffdde2b7, 0xffaab771, 0xff637549, 0xff283c32 },
+                   0xff141e19, 0xff42563c, 0xffe4e8c8, 0xffaab771, 0xffe39a5b, 0xffdde2b7, 0xffaab771, 0xff7a8d58),
+        makeTheme ("Ruri", false, { 0xff19213d, 0xff3e60bc, 0xff87aede, 0xffe4e8e4 },
+                   0xff101528, 0xff283a70, 0xffe4e8e4, 0xff87aede, 0xfff2a65a, 0xffe4e8e4, 0xff87aede, 0xff5073c8),
+        makeTheme ("Kyoto dusk", false, { 0xff0a1633, 0xff1e3d6e, 0xff8294a8, 0xffebae7e, 0xffe66c27 },
+                   0xff0a1633, 0xff1e3d6e, 0xfff3e9df, 0xffe66c27, 0xfff2617a, 0xff8294a8, 0xffebae7e, 0xffe66c27),
+        makeTheme ("Moss light", true, { 0xffdfe3d3, 0xffa6b79c, 0xff5d765d, 0xff223225, 0xff090d0a },
+                   0xffdfe3d3, 0xffa6b79c, 0xff223225, 0xff5d765d, 0xffb5543c, 0xff8fa587, 0xff5d765d, 0xff223225),
+        makeTheme ("Aurora field", false, { 0xff8aaedb, 0xff9bc79f, 0xff487f48, 0xff0f271a, 0xff050807 },
+                   0xff050807, 0xff204128, 0xffe3eee6, 0xff9bc79f, 0xffe58fb0, 0xff8aaedb, 0xff9bc79f, 0xff5c9a5c),
+        makeTheme ("Low tide", false, { 0xffc8d5c7, 0xff86b1ac, 0xff3e767e, 0xff173c4a, 0xff0a1a24 },
+                   0xff0a1a24, 0xff25505c, 0xffe4ece3, 0xff86b1ac, 0xffe8a26a, 0xffc8d5c7, 0xff86b1ac, 0xff4f8d95),
+        makeTheme ("Fuji morning", true, { 0xfff4eae2, 0xffecc8b8, 0xffc0b7be, 0xff7989a7, 0xff3e5079 },
+                   0xfff4eae2, 0xffc0b7be, 0xff2b3855, 0xff5e6e95, 0xffc8654c, 0xffd9a08a, 0xff9a92b0, 0xff3e5079),
+        makeTheme ("Plum ember", false, { 0xff2a0e16, 0xff8f302b, 0xffbb866c, 0xff8cbbc4, 0xffd8d3dc },
+                   0xff1b090e, 0xff501b1e, 0xffe6e2ea, 0xff8cbbc4, 0xffe8c26a, 0xffa95140, 0xffbb866c, 0xff8cbbc4),
+        makeTheme ("Shrine gate", false, { 0xff10121e, 0xff2d1827, 0xff7c2d32, 0xffc57b71, 0xffe2d3ce },
+                   0xff10121e, 0xff491f2b, 0xffe9deda, 0xffc57b71, 0xffe8b04a, 0xff924445, 0xffc57b71, 0xffe2d3ce),
+    };
+    return all;
+}
+
+inline Theme activeTheme;   // what col:: reads; change it with setTheme
+
+// Makes the named theme active (any case); an unknown name gives the default. False if unknown.
+inline bool setTheme (const juce::String& name)
+{
+    for (const auto& t : themes())
+        if (t.name.equalsIgnoreCase (name)) { activeTheme = t; return true; }
+    activeTheme = themes().front();
+    return false;
+}
+
 namespace col
 {
-inline const juce::Colour space   { 0xff0a0612 };   // background
-inline const juce::Colour panel   { 0xff17162a };   // buttons, boxes, popovers
-inline const juce::Colour raised  { 0xff23213a };
-inline const juce::Colour line    { 0xff3f3c66 };   // borders
-inline const juce::Colour accent  { 0xffa6a9ff };
-inline const juce::Colour text    { 0xffe9e9f7 };
-inline const juce::Colour soft    { 0xffb4b1ce };   // text on buttons and values
-inline const juce::Colour dim     { 0xff8582a8 };   // labels
-inline const juce::Colour faint   { 0xff605d80 };
-inline const juce::Colour warn    { 0xffff6fb5 };
-inline const juce::Colour lower   { 0xff111021 };   // lower panel
-inline const juce::Colour footer  { 0xff0d0c1c };
-inline const juce::Colour lane    { 0xff0d0b1a };   // sequence lane
-inline const juce::Colour step    { 0xff252238 };   // lane step lines
-inline const juce::Colour beat    { 0xff403c62 };   // lane beat lines
-inline const juce::Colour label   { 0xff676383 };   // lane bar.beat numbers
-inline const juce::Colour tag     { 0xffd4d0ef };
-inline const juce::Colour chosen  { 0xff282344 };   // selected cell
-inline const juce::Colour on      { 0xff34305a };   // a button that is on
-inline const juce::Colour bar     { 0xff1e1b33 };   // the selected cell's bar
-inline const juce::Colour barEdge { 0xff4d476f };
-inline const juce::Colour ring    { 0xff7773a5 };   // Pitch and Out dials
-inline const juce::Colour dot     { 0xff8c85b5 };   // every slice in a circle
-inline const juce::Colour play    { 0xff2a2753 };   // the transport button
-inline const juce::Colour track   { 0xff242039 };   // view bars
-inline const juce::Colour thumb   { 0xff67628e };
+inline juce::Colour& space = activeTheme.space;
+inline juce::Colour& panel = activeTheme.panel;
+inline juce::Colour& raised = activeTheme.raised;
+inline juce::Colour& line = activeTheme.line;
+inline juce::Colour& accent = activeTheme.accent;
+inline juce::Colour& text = activeTheme.text;
+inline juce::Colour& soft = activeTheme.soft;
+inline juce::Colour& dim = activeTheme.dim;
+inline juce::Colour& faint = activeTheme.faint;
+inline juce::Colour& warn = activeTheme.warn;
+inline juce::Colour& lower = activeTheme.lower;
+inline juce::Colour& footer = activeTheme.footer;
+inline juce::Colour& lane = activeTheme.lane;
+inline juce::Colour& step = activeTheme.step;
+inline juce::Colour& beat = activeTheme.beat;
+inline juce::Colour& label = activeTheme.label;
+inline juce::Colour& tag = activeTheme.tag;
+inline juce::Colour& chosen = activeTheme.chosen;
+inline juce::Colour& on = activeTheme.on;
+inline juce::Colour& bar = activeTheme.bar;
+inline juce::Colour& barEdge = activeTheme.barEdge;
+inline juce::Colour& ring = activeTheme.ring;
+inline juce::Colour& dot = activeTheme.dot;
+inline juce::Colour& play = activeTheme.play;
+inline juce::Colour& track = activeTheme.track;
+inline juce::Colour& thumb = activeTheme.thumb;
+inline juce::Colour& edge = activeTheme.edge;
+inline juce::Colour& divider = activeTheme.divider;
+inline juce::Colour& well = activeTheme.well;
+inline juce::Colour& knobEdge = activeTheme.knobEdge;
+inline juce::Colour& grid = activeTheme.grid;
+inline juce::Colour& frame = activeTheme.frame;
+inline juce::Colour& field = activeTheme.field;
+inline juce::Colour& inset = activeTheme.inset;
+inline juce::Colour& picked = activeTheme.picked;
+inline juce::Colour& grip = activeTheme.grip;
+inline juce::Colour& keyEdge = activeTheme.keyEdge;
+inline juce::Colour& empty = activeTheme.empty;
+inline juce::Colour& keyTrack = activeTheme.keyTrack;
+inline juce::Colour& scaleIn = activeTheme.scaleIn;
+inline juce::Colour& scaleOut = activeTheme.scaleOut;
+inline juce::Colour& whiteOut = activeTheme.whiteOut;
+inline juce::Colour& scaleInk = activeTheme.scaleInk;
+inline juce::Colour& orbEdge = activeTheme.orbEdge;
+inline juce::Colour& lit = activeTheme.lit;
+inline juce::Colour& hot = activeTheme.hot;
+inline juce::Colour& glow = activeTheme.glow;
+inline juce::Colour& shade = activeTheme.shade;
+inline juce::Colour& rim = activeTheme.rim;
+inline juce::Colour& star = activeTheme.star;
 }
 
 //==============================================================================
@@ -120,11 +298,11 @@ inline void rbox (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fill
     }
 }
 
-// cyan -> blue -> magenta along a loop; each loop slot starts at a different point
+// the theme's three slice colours along a loop (cyan, blue, magenta by default); each loop slot starts at a different point
 inline juce::Colour sliceColour (int loop, float position)
 {
     const float x = std::fmod (juce::jlimit (0.f, 1.f, position) * 0.999f + 0.27f * (float) juce::jmax (0, loop), 1.f);
-    const juce::Colour a (0xff5fe0ff), b (0xff5a68ff), c (0xffff56e8);
+    const auto a = activeTheme.sliceA, b = activeTheme.sliceB, c = activeTheme.sliceC;
     return x < 0.5f ? a.interpolatedWith (b, x * 2.f) : b.interpolatedWith (c, x * 2.f - 1.f);
 }
 
@@ -210,6 +388,11 @@ struct LookAndFeel : juce::LookAndFeel_V4
     LookAndFeel()
     {
         setDefaultSansSerifTypeface (typeface (Weight::regular));
+        apply();
+    }
+    // the active theme's colours for JUCE's own widgets; again after a theme change
+    void apply()
+    {
         setColour (juce::ComboBox::backgroundColourId, col::raised);
         setColour (juce::ComboBox::outlineColourId, col::line);
         setColour (juce::ComboBox::textColourId, col::text);
@@ -248,7 +431,7 @@ struct Btn : juce::Component, juce::SettableTooltipClient
     float textSize = 13.f;                // line height, for views older than the 1.0 design
     float points = 0.f;                   // > 0: design text size in points, set with `text`
     int padLeft = 10, padRight = 10, gap = 8;   // with an icon beside the label
-    juce::Colour ink = col::text;
+    const juce::Colour* ink = &col::text;   // a theme colour, so it follows a theme change
     Look look = Look::box;
     juce::Justification align = juce::Justification::centred;
 
@@ -284,7 +467,7 @@ struct Btn : juce::Component, juce::SettableTooltipClient
             return;
         }
 
-        const auto textColour = usable ? (on && look != Look::bare ? juce::Colours::white : ink) : col::faint;
+        const auto textColour = usable ? (on && look != Look::bare ? col::hot : *ink) : col::faint;
         const auto iconColour = usable ? (on && look == Look::bare ? col::text : col::accent) : col::faint;
         if (icon) { icon (g, r.withSizeKeepingCentre (14.f, 14.f), textColour); return; }
 
@@ -306,7 +489,8 @@ struct Btn : juce::Component, juce::SettableTooltipClient
         else drawText (g, label, getLocalBounds().reduced (3, 0), textColour, textSize);
     }
     // Design text: size in points and colour.
-    Btn& text (float size, juce::Colour c = col::text) { points = size; ink = c; return *this; }
+    Btn& text (float size, const juce::Colour& c = col::text) { points = size; ink = &c; return *this; }
+    Btn& text (float, juce::Colour&&) = delete;   // a col:: colour, which a theme change updates
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override  { repaint(); }
     void mouseUp (const juce::MouseEvent& e) override
@@ -365,7 +549,7 @@ struct Drag : juce::Component, juce::SettableTooltipClient
     bool frame = true;                // box: the border
     float points = 11.f;              // box: text size
     float disc = 19.f;                // mini: the knob's size
-    juce::Colour boxFill = col::panel;   // box: the fill
+    const juce::Colour* boxFill = &col::panel;   // box: the fill, a col:: colour
     bool over = false, held = false;
 
     void paint (juce::Graphics& g) override
@@ -402,16 +586,16 @@ struct Drag : juce::Component, juce::SettableTooltipClient
             g.setColour (col::accent);
             g.fillRoundedRectangle (track.withWidth (juce::jmax (0.f, track.getWidth() * v)), 2.5f);
             const float x = juce::jlimit (3.f, track.getRight() - 3.f, track.getWidth() * v);
-            g.setColour (over || held ? juce::Colours::white : col::text);
+            g.setColour (over || held ? col::hot : col::text);
             g.fillRoundedRectangle (juce::Rectangle<float> (6.f, 13.f).withCentre ({ x, track.getCentreY() }), 2.f);
             return;
         }
         if (style == Style::mini)
         {
             const juce::Point<float> c ((float) getWidth() * 0.5f, disc * 0.5f);
-            g.setColour (juce::Colour (0xff1b1930));
+            g.setColour (col::well);
             g.fillEllipse (juce::Rectangle<float> (disc, disc).withCentre (c));
-            g.setColour (over || held ? col::accent : juce::Colour (0xff57537f));
+            g.setColour (over || held ? col::accent : col::knobEdge);
             g.drawEllipse (juce::Rectangle<float> (disc - 1.f, disc - 1.f).withCentre (c), 1.f);
             const float angle = -2.36f + 4.72f * v, s = std::sin (angle), k = -std::cos (angle);
             g.setColour (col::text);
@@ -455,7 +639,7 @@ struct Drag : juce::Component, juce::SettableTooltipClient
             return;
         }
 
-        rbox (g, r.toFloat(), over || held ? boxFill.brighter (frame ? 0.f : 0.12f) : boxFill,
+        rbox (g, r.toFloat(), over || held ? boxFill->brighter (frame ? 0.f : 0.12f) : *boxFill,
               ! frame ? juce::Colours::transparentBlack : over || held ? col::line.brighter (0.3f) : col::line, frame ? 4.f : 3.f);
         if (style == Style::bar)
         {
@@ -595,7 +779,7 @@ struct Overlay : juce::Component
     }
     void paint (juce::Graphics& g) override
     {
-        if (shade) g.fillAll (juce::Colours::black.withAlpha (0.65f));
+        if (shade) g.fillAll (col::shade.withAlpha (0.65f));
     }
     void mouseDown (const juce::MouseEvent&) override
     {
@@ -628,7 +812,7 @@ struct Popover : juce::Component
     }
     void paint (juce::Graphics& g) override
     {
-        rbox (g, getLocalBounds().toFloat(), col::panel, juce::Colour (0xff4a466d), 8.f);
+        rbox (g, getLocalBounds().toFloat(), col::panel, col::edge, 8.f);
         if (caps) drawLabel (g, title, { 16, 16, getWidth() - 60, 12 }, col::dim, 9.f, juce::Justification::centredLeft, Weight::semibold, 0.08f);
         else      drawLabel (g, title, { 16, 16, getWidth() - 140, 18 }, col::text, 13.f, juce::Justification::centredLeft, Weight::semibold);
     }
