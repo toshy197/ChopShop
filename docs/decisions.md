@@ -35,7 +35,6 @@ Choices that the specification and the design file do not settle. They may diffe
 - The part of a cell after its gate point stays a little darker, also on the selected cell (the design fills the selected cell evenly), so the gate can be seen.
 - The circle's tool bar shows on hover only. The grid settings button is lit while the settings show.
 - Icons are the design file's SVG exports. Strokes keep their pixel width when an icon is drawn smaller or larger, as the design's icons do at their different sizes.
-- The "Drum" toggle in slice settings is drawn as in the design but disabled; what it should do is unknown (owner's choice, 2026-12-02).
 - The library has no tags (owner's choice, 2026-12-02).
 - The Keyboard and Effects tabs use the design's lower panel from y 520, so the circles and the Performance knobs stay in view on every tab.
 - The shaper has five knobs (Rate, Depth, Smooth, Phase, Mix); they sit in one row above its curve, where the design draws four.
@@ -55,3 +54,17 @@ Choices that the specification and the design file do not settle. They may diffe
 - **Free** gives every unlocked cell a slice of its own and keeps the rhythm.
 - Clicking a pattern applies it and leaves the panel open, so several can be tried in a row.
 - Swing delays every second grid step on triplet grids too.
+
+## Cells and loop settings (1.2)
+
+The owner sent hover texts from the original (2026-12-03). Behaviour follows them where they say enough; the rest is our reading.
+
+- **The <> tab** sits at the top of the selected cell, as in the original:
+  - **Drag:** slides the audio under the cell. The cell stays; it plays the same length of audio from earlier or later in the loop, across slice boundaries (owner's choice: free within the whole loop, not only within the slice). Dragging right brings earlier audio in, as if the waveform were pulled. The amount is stored per cell in beats of the loop's own tempo (`Cell::slide`), so it survives tempo changes and time-stretching.
+  - **Alt-drag:** every unlocked cell slides by the same amount, each kept inside its loop.
+  - **Ctrl-drag:** moves the slice to another cell. Onto a cell the two swap (owner's choice); into a gap the cell moves there, shortened to fit. Locked cells don't move. Dragging a cell's body does the same.
+  - **Double-click:** back in place (Alt: every cell).
+  - Swaps carry the slide with the sound. A cell that gets another slice (Shuffle, *Slices*, a dropped slice) plays it unmoved. Nudge's replacement slices are not moved.
+- **Drum** (slice settings) is on per loop and applies at once, without Apply Slicing. Its hover text in the original: "each slice plays its hit right up to the next one, keeping its whole tail (with any mode)". Our reading: a sequence hit from that loop is not stopped at the end of its cell but rings to the end of its slice; the next hit still cuts it. A gate below 100 % (cell or macro) and repeats still stop it as before. The cell's waveform shows only what fits in the cell.
+- **The loop's waveform** in the loop settings header shows its slices as gaps; clicking it hides or shows them ("Hide the slices" in the original).
+- **Hover texts** were rewritten for most controls in our own words, following what the original's say. The sequence's ÷2 and ×2 say why they can't be used. In the original those two change the speed (double / half speed); ours halve or double the number of bars, which is unchanged for now.

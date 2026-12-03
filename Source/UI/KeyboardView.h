@@ -32,6 +32,8 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
     {
         shuffle.onClick = [this] { ctx.edit ([this] (cs::Project& p) { cs::patterns::randomizeKeys (p, ctx.proc.random()); }); };
         reset.onClick = [this] { ctx.edit (cs::patterns::assignDefaultKeys); };
+        shuffle.setTooltip ("Put the slices on the keys in a random order");
+        reset.setTooltip ("Back to the slices in order, from the lowest key");
         shuffle.glyph = &icons::dice;
         reset.glyph = &icons::refresh;
         for (auto* b : { &shuffle, &reset })

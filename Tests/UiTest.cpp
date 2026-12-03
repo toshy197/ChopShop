@@ -264,6 +264,42 @@ int main (int argc, char** argv)
         drag (grid, mid (0), mid (1));
         CHECK (patterns::refOf (view, view.pattern.cells[0]) == second && patterns::refOf (view, view.pattern.cells[1]) == first,
                "drag moves a cell onto another");
+        {
+            // the <> tab on the selected cell: drag slides the audio, Alt every cell, Ctrl moves the slice
+            click (grid, mid (1));
+            const auto tab = grid.slideTab (1).getCentre();
+            int under = -1;
+            CHECK (grid.hit (tab, under) == ui::CellGrid::Zone::slide && under == 1, "the selected cell has a <> tab");
+            grid.mouseMove (mouse (grid, tab, tab, {}));
+            CHECK (grid.getTooltip().contains ("slide the audio"), "the tab says what it does");
+            float lo = 0.f, hi = 0.f;
+            patterns::slideRange (view, view.pattern.cells[1], lo, hi);
+            const float way = hi > 0.f ? -1.f : 1.f;          // left brings later audio in
+            drag (grid, tab, tab.translated (way * grid.stepWidth(), 0.f));
+            CHECK (view.pattern.cells[1].slide != 0.f && view.pattern.cells[0].slide == 0.f, "drag the tab: the cell's audio slides");
+            snapshot (*editor, "04d_slide");
+            click (root.undo);
+            CHECK (view.pattern.cells[1].slide == 0.f, "and undo puts it back");
+
+            click (grid, mid (1));
+            drag (grid, tab, tab.translated (-0.5f * grid.stepWidth(), 0.f), ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::altModifier));
+            int slid = 0;
+            for (auto& c : view.pattern.cells) slid += c.slide != 0.f ? 1 : 0;
+            CHECK (slid >= 2, "alt-drag: every cell slides together");
+            click (grid, mid (1));
+            grid.mouseDoubleClick (mouse (grid, tab, tab, ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::altModifier), 2));
+            slid = 0;
+            for (auto& c : view.pattern.cells) slid += c.slide != 0.f ? 1 : 0;
+            CHECK (slid == 0, "alt-double-click: every cell back in place");
+
+            click (grid, mid (1));
+            const auto a = patterns::refOf (view, view.pattern.cells[1]), b = patterns::refOf (view, view.pattern.cells[3]);
+            drag (grid, tab, mid (3), ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::commandModifier));
+            CHECK (patterns::refOf (view, view.pattern.cells[3]) == a && patterns::refOf (view, view.pattern.cells[1]) == b
+                       && root.ctx.selectedCell == 3,
+                   "ctrl-drag the tab: the slice moves to the other cell");
+            click (root.undo);
+        }
 
         click (grid, mid (0), ModifierKeys::rightButtonModifier);
         CHECK (view.pattern.cells[0].locked, "right-click locks");
@@ -356,7 +392,7 @@ int main (int argc, char** argv)
         {
             const auto before = view.pattern.cells;
             click (seq.shiftMode);
-            CHECK (seq.shiftBySlice && seq.shiftMode.label == "Slice" && seq.gridRight.getTooltip().startsWith ("Shift by slice"),
+            CHECK (seq.shiftBySlice && seq.shiftMode.label == "Slice" && seq.gridRight.getTooltip().startsWith ("Slice:"),
                    "shift mode switches to slice");
             snapshot (*editor, "05a_shift_slice");
             click (seq.gridRight);
@@ -596,6 +632,14 @@ int main (int argc, char** argv)
             click (root.undo);
             CHECK (view.loops[0].starts[5] == was, "and undo puts it back");
         }
+        click (panel.drum);
+        CHECK (view.loops[0].drum && panel.drum.isOn(), "Drum switches on at once");
+        click (panel.drum);
+        CHECK (! view.loops[0].drum, "and off");
+        click (panel.wave);
+        CHECK (! ui::LoopWave::showSlices && panel.wave.getTooltip() == "Show the slices", "click the loop's waveform: slices hidden");
+        click (panel.wave);
+        CHECK (ui::LoopWave::showSlices, "and shown again");
         click (panel.fold);
         CHECK (panel.collapsed && panel.getHeight() == 226 && ! panel.apply.isVisible(), "slice settings fold away");
         click (panel.fold);

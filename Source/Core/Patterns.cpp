@@ -162,6 +162,7 @@ void copyModifiers (const Cell& from, Cell& to)
 {
     to.pid = from.pid;
     to.skip = from.skip;
+    to.slide = from.slide;
     to.gate = from.gate;
     to.repeats = from.repeats;
     to.fadeIn = from.fadeIn;
@@ -528,7 +529,7 @@ void freeSlices (Project& pr, juce::Random& rng)
         if (! ref.valid()) continue;
         used.push_back (ref);
         c.pid = newPid (p, ref);
-        c.skip = 0.f;
+        c.skip = c.slide = 0.f;
     }
     p.preset = -1;
     sanitize (p);
@@ -563,7 +564,7 @@ void randomizeSlices (Project& pr, juce::Random& rng)
     // a cell that got another slice plays it from the start
     for (auto& c : p.cells)
         if (c.pid >= 0 && c.pid < (int) moved.size() && moved[(size_t) c.pid])
-            c.skip = 0.f;
+            c.skip = c.slide = 0.f;
 }
 
 //==============================================================================
@@ -800,7 +801,7 @@ void setCellSlice (Project& pr, int i, SliceRef ref)
     else
         c.pid = target;
 
-    c.skip = 0.f;   // a slice put in a cell plays from its start
+    c.skip = c.slide = 0.f;   // a slice put in a cell plays from its start
     p.preset = -1;
     sanitize (p);
 }
@@ -814,7 +815,7 @@ void shuffleCell (Project& pr, int i, juce::Random& rng)
     const auto ref = freshRef (pr, rng, { refOf (pr, c) });
     if (! ref.valid()) return;
     c.pid = newPid (p, ref);
-    c.skip = 0.f;
+    c.skip = c.slide = 0.f;
     p.preset = -1;
     sanitize (p);
 }
@@ -841,6 +842,50 @@ void swapCells (Project& pr, int a, int b)
     copyModifiers (cells[(size_t) b], cells[(size_t) a]);
     copyModifiers (first, cells[(size_t) b]);
     pr.pattern.preset = -1;
+}
+
+int moveCell (Project& pr, int i, int step)
+{
+    auto& p = pr.pattern;
+    if (i < 0 || i >= (int) p.cells.size() || step < 0 || step >= p.totalSteps()) return i;
+    if (p.cells[(size_t) i].locked) return i;
+
+    const int target = cellAt (p, step);
+    if (target == i) return i;
+    if (target >= 0)
+    {
+        if (p.cells[(size_t) target].locked) return i;
+        swapCells (pr, i, target);
+        return target;
+    }
+
+    int end = p.totalSteps();
+    for (auto& o : p.cells)
+        if (o.start > step) end = juce::jmin (end, o.start);
+    Cell c = p.cells[(size_t) i];
+    c.start = step;
+    c.length = juce::jmin (c.length, end - step);
+    c.offset = 0.f;
+    p.cells.erase (p.cells.begin() + i);
+    p.cells.push_back (c);
+    p.preset = -1;
+    sanitize (p);
+    return cellAt (p, step);
+}
+
+void slideRange (const Project& pr, const Cell& c, float& lowest, float& highest)
+{
+    lowest = highest = 0.f;
+    const auto ref = refOf (pr, c);
+    if (! refExists (pr, ref)) return;
+    const auto& l = pr.loops[(size_t) ref.loop];
+    const double perBeat = sourceSamplesOf (l, 1.0);
+    if (perBeat <= 0.0) return;
+    const int n = (int) l.starts.size();
+    const double from = l.starts[(size_t) ref.slice];
+    const double to = ref.slice + 1 < n ? l.starts[(size_t) ref.slice + 1] : l.end;
+    lowest = (float) juce::jmax ((double) -kMaxSlideBeats, -from / perBeat);
+    highest = (float) juce::jmin ((double) kMaxSlideBeats, ((double) l.source->length() - to) / perBeat);
 }
 
 void copyToNext (Project& pr, int i)
@@ -1047,6 +1092,7 @@ void sanitize (Pattern& p)
         c.start = a;
         c.length = b - a;
         c.skip = std::isfinite (c.skip) ? juce::jlimit (0.f, kMaxSkipBeats, c.skip) : 0.f;
+        c.slide = std::isfinite (c.slide) ? juce::jlimit (-kMaxSlideBeats, kMaxSlideBeats, c.slide) : 0.f;
         if (c.pid >= 0 && c.pid < (int) p.pids.size())
         {
             auto it = remap.find (c.pid);

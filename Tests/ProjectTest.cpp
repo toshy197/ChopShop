@@ -262,6 +262,36 @@ static void testCellOps()
     sp.edit ([] (Project& pr) { pat::copyToNext (pr, 1); });
     CHECK (p.cells[2].repeats == 3 && p.cells[2].pid == p.cells[1].pid, "copy to next");
 
+    // the <> tab: slide the audio, move the slice
+    reset();
+    float lo = 0.f, hi = 0.f;
+    const auto lastSlice = (int) sp.project.loops[0].starts.size() - 1;
+    sp.edit ([&] (Project& pr) { pat::setCellSlice (pr, 0, { 0, 0 }); pat::setCellSlice (pr, 3, { 0, lastSlice }); });
+    pat::slideRange (sp.project, p.cells[0], lo, hi);
+    CHECK (lo == 0.f && hi > 0.f, "slide range: the first slice cannot go before the loop");
+    pat::slideRange (sp.project, p.cells[3], lo, hi);
+    CHECK (lo < 0.f && hi == 0.f, "slide range: the last slice cannot go past the loop's audio");
+    sp.edit ([] (Project& pr) { pr.pattern.cells[0].slide = 0.25f; pat::swapCells (pr, 0, 1); });
+    CHECK (p.cells[1].slide == 0.25f && p.cells[0].slide == 0.f, "slide moves with a swap");
+    const auto refAt1 = pat::refOf (sp.project, p.cells[1]);
+    sp.edit ([] (Project& pr) { pat::deleteCell (pr, 2); });   // a gap at steps 8..11
+    int moved = -1;
+    sp.edit ([&] (Project& pr) { moved = pat::moveCell (pr, 1, 9); });
+    CHECK (moved >= 0 && p.cells[(size_t) moved].start == 9 && p.cells[(size_t) moved].length == 3
+               && pat::refOf (sp.project, p.cells[(size_t) moved]) == refAt1 && p.cells[(size_t) moved].slide == 0.25f
+               && pat::cellAt (p, 4) < 0 && wellFormed (sp.project),
+           "move a cell into a gap: it fits the gap");
+    const auto refAt0 = pat::refOf (sp.project, p.cells[0]), refLast = pat::refOf (sp.project, p.cells.back());
+    sp.edit ([&] (Project& pr) { moved = pat::moveCell (pr, 0, pr.pattern.cells.back().start); });
+    CHECK (moved == (int) p.cells.size() - 1 && pat::refOf (sp.project, p.cells.back()) == refAt0
+               && pat::refOf (sp.project, p.cells[0]) == refLast && p.cells[0].start == 0,
+           "move a cell onto another: they swap");
+    sp.edit ([] (Project& pr) { pr.pattern.cells[0].locked = true; });
+    sp.edit ([&] (Project& pr) { moved = pat::moveCell (pr, 0, 5); });
+    CHECK (moved == 0 && p.cells[0].start == 0, "a locked cell does not move");
+    sp.edit ([&] (Project& pr) { pr.pattern.cells[1].slide = 0.5f; pat::shuffleCell (pr, 1, rng); });
+    CHECK (p.cells[1].slide == 0.f, "a new slice plays from its own place");
+
     reset();
     sp.edit ([] (Project& pr) { pat::setBars (pr, 2); });
     CHECK (p.cells.size() == 8 && p.totalSteps() == 32 && p.cells[4].pid == p.cells[0].pid, "two bars tiles");
@@ -512,6 +542,8 @@ static void testState()
         p.chains[1].level = 0.5f;
         p.loops[2].gainDb = -3.f;
         p.loops[2].solo = true;
+        p.loops[2].drum = true;
+        p.pattern.cells.back().slide = -0.375f;
     });
 
     juce::MemoryOutputStream out;
@@ -528,6 +560,7 @@ static void testState()
     CHECK (b.project.loops[2].loaded() && ! b.project.loops[1].loaded(), "state: slots kept");
     CHECK (b.project.chains[2].slots[3].points.size() == 3, "state: shaper points");
     CHECK (b.project.guide.type == GuideType::Dubstep && wellFormed (b.project), "state: guide and pattern");
+    CHECK (b.project.loops[2].drum && ! b.project.loops[0].drum && b.project.pattern.cells.back().slide == -0.375f, "state: drum and slide");
 
     const auto& x = a.project.loops[0].source->audio;
     const auto& y = b.project.loops[0].source->audio;

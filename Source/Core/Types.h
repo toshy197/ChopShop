@@ -56,7 +56,8 @@ struct Loop
     int pitch = 0;                // user semitones
     float gainDb = 0.0f;
     bool stretch = true, mute = false, solo = false;
-    std::vector<int> starts;      // slice starts in source samples
+    bool drum = false;            // sequence hits ring to the end of their slice instead of the cell's end
+    std::vector<int> starts;     // slice starts in source samples
     int end = 0;                  // end of the sliced range
     uint64_t id = 0;              // changes whenever the audio changes
 
@@ -83,6 +84,7 @@ struct SliceRef
 // versions 0.5 to 0.8.1 hold such offsets; they still play as saved, nothing makes new ones.
 constexpr float kMinCellOffset = -16.0f, kMaxCellOffset = 1.0f;
 constexpr float kMaxSkipBeats = 1024.0f;
+constexpr float kMaxSlideBeats = 1024.0f;   // either way
 
 struct Cell
 {
@@ -90,7 +92,10 @@ struct Cell
     float offset = 0.0f;          // steps off the grid (kMinCellOffset..kMaxCellOffset), see above
     float skip = 0.0f;            // beats of the loop's own tempo: where in its slice the cell starts.
                                   // The second part of a cut cell plays on from the cut.
-    int pid = -1;                 // index into Pattern::pids; -1 = empty (a locked gap)
+    float slide = 0.0f;           // beats of the loop's own tempo the slice's audio is moved by: the cell
+                                  // plays the same length of audio from that much later (or earlier) in
+                                  // the loop, across slice boundaries; kept inside the loop's audio.
+    int pid = -1;                // index into Pattern::pids; -1 = empty (a locked gap)
     bool locked = false;
     float gate = 1.0f;            // 0..1 of the cell that sounds
     int repeats = 1;              // 1..8

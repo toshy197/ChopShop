@@ -128,6 +128,8 @@ struct FxSlotView : juce::Component
         on.isOn = [this] { return fx().on; };
         on.onClick = [this] { editSlot ([] (cs::FxSlot& s) { s.on = ! s.on; }); };
         on.setTooltip ("Effect on / off");
+        type.setTooltip ("The effect in this slot; change or remove it");
+        mode.setTooltip ("How this effect works: pick a mode");
 
         for (int t = 1; t < cs::kFxTypes; ++t)
         {

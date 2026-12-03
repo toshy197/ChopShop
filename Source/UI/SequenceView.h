@@ -22,12 +22,13 @@ inline void forCells (cs::Project& p, int cell, bool all, const std::function<vo
 }
 
 //==============================================================================
-struct CellGrid : juce::Component, juce::DragAndDropTarget
+struct CellGrid : juce::Component, juce::DragAndDropTarget, juce::TooltipClient
 {
-    enum class Zone { none, empty, body, leftEdge, rightEdge, fadeIn, fadeOut, curveIn, curveOut, gate };
+    enum class Zone { none, empty, body, leftEdge, rightEdge, fadeIn, fadeOut, curveIn, curveOut, gate, slide };
 
     Context& ctx;
-    Zone zone = Zone::none;
+    Zone zone = Zone::none, hoverZone = Zone::none;
+    std::vector<float> downSlides;   // every cell's Cell::slide when a slide drag began
     int active = -1, dropStep = -1, hoverStep = -1;
     juce::Point<float> downAt;
     float downValue = 0.f;
@@ -159,7 +160,15 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         return { in ? r.getX() + w * 0.5f : r.getRight() - w * 0.5f, kTop + (r.getHeight() - kTop) * (1.f - y) };
     }
 
-    // Fade, curve and gate handles belong to the selected cell; edges and bodies to every cell.
+    // The <> tab at the top of the selected cell: drag it to slide the cell's audio.
+    juce::Rectangle<float> slideTab (int i) const
+    {
+        const auto r = cellBounds (i);
+        if (r.getWidth() < 34.f) return {};
+        return juce::Rectangle<float> (28.f, 15.f).withCentre ({ r.getCentreX(), kTop + 7.5f });
+    }
+
+    // Fade, curve and gate handles and the <> tab belong to the selected cell; edges and bodies to every cell.
     Zone hit (juce::Point<float> p, int& cell) const
     {
         cell = pat::cellAt (pattern(), stepAt (p.x));
@@ -169,11 +178,13 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         auto close = [&] (juce::Point<float> h) { return p.getDistanceFrom (h) < 8.f; };
         if (cell == ctx.selectedCell)
         {
+            // the handles first: a fade can end under the tab
             if (close (fadeInHandle (cell))) return Zone::fadeIn;
             if (close (fadeOutHandle (cell))) return Zone::fadeOut;
             if (close (gateHandle (cell))) return Zone::gate;
             if (c.fadeIn > 0.04f && close (curveHandle (cell, true))) return Zone::curveIn;
             if (c.fadeOut > 0.04f && close (curveHandle (cell, false))) return Zone::curveOut;
+            if (slideTab (cell).expanded (2.f).contains (p)) return Zone::slide;
         }
         const auto r = cellBounds (cell);
         if (p.x - r.getX() < 5.f) return Zone::leftEdge;
@@ -231,11 +242,13 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                 const int to = ref.slice + 1 < n ? l.starts[(size_t) ref.slice + 1] : l.end;
                 const auto colour = sliceColour (ref.loop, (float) ref.slice / (float) n);
                 const float hit = r.getWidth() / (float) c.repeats;
-                // what a hit really plays: from the cell's place in its slice, for as long as the hit
-                // lasts or the slice has audio left; drawn low in the cell, as in the design
+                // what a hit really plays: the slice's audio moved by the cell's slide, from the cell's
+                // place in it, for as long as the hit lasts or the audio runs; drawn low in the cell, as
+                // in the design. Drum lets it ring past the cell, which the cell cannot show.
                 const double span = pat::sourceSamplesOf (l, pat::beatsPlayed (p, l, (double) c.length / c.repeats, c.pitch, bpm));
-                const double a = from + pat::sourceSamplesOf (l, c.skip);
-                const double heard = juce::jlimit (0.0, span, (double) to - a);
+                const double shift = juce::jlimit ((double) -from, (double) (l.source->length() - to), pat::sourceSamplesOf (l, c.slide));
+                const double a = from + shift + pat::sourceSamplesOf (l, c.skip);
+                const double heard = juce::jlimit (0.0, span, (double) to + shift - a);
                 if (heard >= 2.0)
                 {
                     juce::Graphics::ScopedSaveState keep (g);
@@ -309,10 +322,25 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                     tri.addTriangle (gh.x - 5.f, h, gh.x + 5.f, h, gh.x, h - 6.f);
                     g.fillPath (tri);
                 }
-                if (r.getWidth() >= 30.f)   // the grip: a flat bar inside the top edge, as the design
+                if (const auto tab = slideTab (i); c.pid >= 0 && ! tab.isEmpty())   // <>: slide the audio
                 {
-                    g.setColour (col::text.withAlpha (0.9f));
-                    g.fillRoundedRectangle (juce::Rectangle<float> (24.f, 3.f).withCentre ({ r.getCentreX(), kTop + 1.5f }), 1.5f);
+                    const bool on = hoverZone == Zone::slide || zone == Zone::slide;
+                    g.setColour (on ? col::accent.withAlpha (0.35f) : juce::Colour (0xff1b1930));
+                    g.fillRoundedRectangle (tab, 3.f);
+                    g.setColour (col::accent);
+                    g.drawRoundedRectangle (tab, 3.f, 1.f);
+                    juce::Path chevrons;
+                    const auto m = tab.getCentre();
+                    chevrons.startNewSubPath (m.x - 3.f, m.y - 3.5f);
+                    chevrons.lineTo (m.x - 6.5f, m.y);
+                    chevrons.lineTo (m.x - 3.f, m.y + 3.5f);
+                    chevrons.startNewSubPath (m.x + 3.f, m.y - 3.5f);
+                    chevrons.lineTo (m.x + 6.5f, m.y);
+                    chevrons.lineTo (m.x + 3.f, m.y + 3.5f);
+                    g.setColour (col::text);
+                    g.strokePath (chevrons, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                    if (c.slide != 0.f)   // moved audio: a dot beside the tab
+                        g.fillEllipse (juce::Rectangle<float> (4.f, 4.f).withCentre ({ tab.getRight() + 5.f, tab.getCentreY() }));
                 }
             }
         }
@@ -346,13 +374,35 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
         int cell = -1;
         const auto z = hit (e.position, cell);
         const int step = z == Zone::empty ? stepAt (e.position.x) : -1;
-        if (step != hoverStep) { hoverStep = step; repaint(); }
+        if (step != hoverStep || (z == Zone::slide) != (hoverZone == Zone::slide)) { hoverStep = step; repaint(); }
+        hoverZone = z;
+        if (z == Zone::slide) { setMouseCursor (juce::MouseCursor::LeftRightResizeCursor); return; }
         setMouseCursor (z == Zone::leftEdge || z == Zone::rightEdge || z == Zone::fadeIn || z == Zone::fadeOut || z == Zone::gate
                             ? juce::MouseCursor::LeftRightResizeCursor
                             : z == Zone::curveIn || z == Zone::curveOut ? juce::MouseCursor::UpDownResizeCursor
                                                                         : juce::MouseCursor::NormalCursor);
     }
-    void mouseExit (const juce::MouseEvent&) override { hoverStep = -1; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hoverStep = -1; hoverZone = Zone::none; repaint(); }
+
+    // what the pointer is over can do; the <> tab's text follows the original's
+    juce::String getTooltip() override
+    {
+        const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
+        switch (hoverZone)
+        {
+            case Zone::slide:    return "Drag: slide the audio" + dot + "Alt: every cell together" + dot + "Ctrl: move the slice" + dot + "double-click: back in place";
+            case Zone::body:     return "Click: hear it" + dot + "drag: move it (onto a cell: swap)" + dot + "double-click: cut on the grid" + dot + "right-click: lock";
+            case Zone::leftEdge:
+            case Zone::rightEdge: return "Drag: start or end of the cell";
+            case Zone::fadeIn:   return "Fade in" + dot + "Ctrl: every cell" + dot + "double-click: none";
+            case Zone::fadeOut:  return "Fade out" + dot + "Ctrl: every cell" + dot + "double-click: none";
+            case Zone::curveIn:
+            case Zone::curveOut: return "Drag up or down: fade curve" + dot + "Ctrl: every cell" + dot + "double-click: straight";
+            case Zone::gate:     return "Gate: how much of the cell sounds" + dot + "Ctrl: every cell" + dot + "double-click: all";
+            case Zone::empty:    return "Double-click: new cell" + dot + "right-click: lock the gap" + dot + "or drop a slice from the circles";
+            default:             return {};
+        }
+    }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -373,10 +423,12 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                 return;
             }
             downValue = zone == Zone::curveIn ? c.curveIn : zone == Zone::curveOut ? c.curveOut : 0.f;
+            downSlides.clear();
+            for (auto& k : pattern().cells) downSlides.push_back (k.slide);
             const auto ref = pat::refOf (ctx.view, c);
             // heard the way the sequence plays it: at the cell's pitch and gain, through its buses,
             // from its place in the slice
-            if (zone == Zone::body && ref.valid()) ctx.proc.engine.player.preview (ref, (float) c.pitch, c.gainDb, c.bus1, c.bus2, c.skip);
+            if (zone == Zone::body && ref.valid()) ctx.proc.engine.player.preview (ref, (float) c.pitch, c.gainDb, c.bus1, c.bus2, c.skip, c.slide);
         }
         else if (e.mods.isPopupMenu())   // right click on a gap: lock it
         {
@@ -444,21 +496,62 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
                 dropStep = stepAt (e.position.x);   // moving the cell: show the target
                 repaint();
                 break;
+            case Zone::slide:
+                if (e.mods.isCommandDown())          // Ctrl: move the slice, shown like a moved cell
+                {
+                    dropStep = stepAt (e.position.x);
+                    repaint();
+                }
+                else
+                {
+                    if (dropStep >= 0) { dropStep = -1; repaint(); }
+                    slide (e.position.x - downAt.x, e.mods.isAltDown());
+                }
+                break;
             default: break;
         }
     }
 
+    // Moves the audio under the cell (or with `every`, under every cell) by the pointer's travel:
+    // right brings earlier audio in, as if the waveform were pulled along. Each cell keeps its
+    // slice's audio inside the loop.
+    void slide (float pixels, bool every)
+    {
+        const double steps = pixels / juce::jmax (1.f, stepWidth());
+        const double bpm = ctx.proc.currentBpm();
+        const int one = active;
+        const auto before = downSlides;
+        ctx.gestureEdit ([=] (cs::Project& p)
+        {
+            for (int k = 0; k < (int) p.pattern.cells.size() && k < (int) before.size(); ++k)
+            {
+                auto& c = p.pattern.cells[(size_t) k];
+                if (k != one && (! every || c.locked)) continue;   // as Ctrl on the handles: locked cells stay
+                const auto ref = pat::refOf (p, c);
+                if (! pat::refExists (p, ref)) continue;
+                const auto& l = p.loops[(size_t) ref.loop];
+                float lo = 0.f, hi = 0.f;
+                pat::slideRange (p, c, lo, hi);
+                const float moved = (float) pat::beatsPlayed (p.pattern, l, steps, c.pitch, bpm);
+                c.slide = juce::jlimit (lo, hi, before[(size_t) k] - moved);
+            }
+        });
+    }
+
     void mouseUp (const juce::MouseEvent& e) override
     {
-        if (zone == Zone::body && dropStep >= 0 && e.getDistanceFromDragStart() >= 3)
+        const bool moving = zone == Zone::body || (zone == Zone::slide && e.mods.isCommandDown());
+        if (moving && dropStep >= 0 && e.getDistanceFromDragStart() >= 3)
         {
-            const int target = pat::cellAt (pattern(), dropStep);
-            const int from = active;
-            if (target >= 0 && target != from)
-            {
-                ctx.edit ([=] (cs::Project& p) { pat::swapCells (p, from, target); });
-                ctx.selectedCell = target;
-            }
+            const int from = active, to = dropStep;
+            if (pat::cellAt (pattern(), to) != from)
+                ctx.edit ([&] (cs::Project& p) { ctx.selectedCell = pat::moveCell (p, from, to); });
+        }
+        else if (zone == Zone::slide && e.getDistanceFromDragStart() >= 3 && active >= 0 && active < (int) pattern().cells.size())
+        {
+            const auto& c = pattern().cells[(size_t) active];   // hear where it landed
+            const auto ref = pat::refOf (ctx.view, c);
+            if (ref.valid()) ctx.proc.engine.player.preview (ref, (float) c.pitch, c.gainDb, c.bus1, c.bus2, c.skip, c.slide);
         }
         zone = Zone::none;
         dropStep = -1;
@@ -481,6 +574,9 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget
             case Zone::curveIn:  reset ([] (cs::Cell& c) { c.curveIn = 0.f; }); break;
             case Zone::curveOut: reset ([] (cs::Cell& c) { c.curveOut = 0.f; }); break;
             case Zone::gate:     reset ([] (cs::Cell& c) { c.gate = 1.f; }); break;
+            case Zone::slide:
+                ctx.edit ([&] (cs::Project& p) { forCells (p, cell, e.mods.isAltDown(), [] (cs::Cell& c) { c.slide = 0.f; }); });
+                break;
             case Zone::empty:    // add a cell in a gap
             {
                 const int step = stepAt (e.position.x);
@@ -535,7 +631,7 @@ struct CellBar : juce::Component
         {
             const int i = ctx.selectedCell;
             ctx.edit ([this, i] (cs::Project& p) { pat::shuffleCell (p, i, ctx.proc.random()); });
-            if (auto* k = cell()) ctx.proc.engine.player.preview (pat::refOf (ctx.view, *k), (float) k->pitch, k->gainDb, k->bus1, k->bus2, k->skip);
+            if (auto* k = cell()) ctx.proc.engine.player.preview (pat::refOf (ctx.view, *k), (float) k->pitch, k->gainDb, k->bus1, k->bus2, k->skip, k->slide);
         };
         copy.onClick = [this] { const int i = ctx.selectedCell; ctx.edit ([i] (cs::Project& p) { pat::copyToNext (p, i); }); };
         remove.onClick = [this]
@@ -558,7 +654,8 @@ struct CellBar : juce::Component
         bus2.text (10.f, col::soft);
         bus1.look = bus2.look = Btn::Look::chip;
         const icons::Icon* glyphs[] { &icons::lock, &icons::shuffle, &icons::copy, &icons::trash };
-        const char* tips[] { "Lock: randomise leaves this cell alone (right-click a cell does the same)", "Another slice", "Copy to the next cell", "Delete (or the Delete key)" };
+        const char* tips[] { "Lock: Randomize and Slices leave this cell alone (right-click a cell does the same)", "Shuffle: another slice in this cell",
+                             "Copy this cell onto the next one", "Delete the cell (or the Delete key)" };
         Btn* icons_[] { &lock, &shuffle, &copy, &remove };
         for (int i = 0; i < 4; ++i)
         {
@@ -568,6 +665,13 @@ struct CellBar : juce::Component
             icons_[i]->look = Btn::Look::flat;
             icons_[i]->setTooltip (tips[i]);
         }
+
+        bus1.setTooltip ("Send this cell to bus 1 and its effects");
+        bus2.setTooltip ("Send this cell to bus 2 and its effects");
+        pitch.setTooltip ("Pitch of this cell, in semitones (it also plays faster or slower). Ctrl-drag: every cell");
+        repeats.setTooltip ("Repeats: the cell plays its slice this many times, evenly. Ctrl-drag: every cell");
+        gate.setTooltip ("Gate: how much of the cell sounds. Ctrl-drag: every cell");
+        gain.setTooltip ("Level of this cell. Ctrl-drag: every cell");
 
         for (auto* comp : std::initializer_list<juce::Component*> { &bus1, &bus2, &pitch, &repeats, &gate, &gain, &lock, &shuffle, &copy, &remove })
             addAndMakeVisible (comp);
@@ -1139,9 +1243,12 @@ struct SequenceView : juce::Component
             auto& rng = ctx.proc.random();
             ctx.edit ([&rng] (cs::Project& p) { pat::applyPreset (p, pat::randomPreset (p, rng), rng); });
         };
-        random.setTooltip ("Random pattern");
-        previous.setTooltip ("Previous pattern");
-        next.setTooltip ("Next pattern");
+        random.setTooltip ("Randomize: another pattern of the kind shown (a rhythm or a slice pattern), with new slices");
+        previous.setTooltip ("The previous pattern in the Patterns list");
+        next.setTooltip ("The next pattern in the Patterns list");
+        choose.setTooltip ("Patterns: rhythms and slice patterns to pick from");
+        rndClear.setTooltip ("Randomize or clear the cells' fades, gates, repeats, pitch and buses");
+        swing.setTooltip ("Swing: every second grid step comes late");
         gridLeft.onClick = [this] { shift (-1); };
         gridRight.onClick = [this] { shift (1); };
         shiftMode.onClick = [this] { shiftBySlice = ! shiftBySlice; showShiftMode(); };
@@ -1150,8 +1257,7 @@ struct SequenceView : juce::Component
         twice.isEnabledNow = [this] { return ctx.view.pattern.bars < 8; };
         half.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::setBars (p, p.pattern.bars / 2); }); };
         twice.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::setBars (p, p.pattern.bars * 2); }); };
-        half.setTooltip ("Half as many bars");
-        twice.setTooltip ("Twice as many bars");
+        showBarTips();
         lock.isOn = [this] { return ctx.view.pattern.lengthLocked; };
         lock.onClick = [this] { ctx.edit ([] (cs::Project& p) { p.pattern.lengthLocked = ! p.pattern.lengthLocked; }); };
         lock.setTooltip ("Lock the length: Randomize keeps the number of bars");
@@ -1183,7 +1289,7 @@ struct SequenceView : juce::Component
             const int d = grids[juce::roundToInt (v * 5.f)];
             if (d != ctx.view.pattern.division) ctx.edit ([d] (cs::Project& p) { pat::changeDivision (p, d); });
         };
-        division.setTooltip ("Grid step");
+        division.setTooltip ("Grid: the note value of one step (T: triplet). Drag or use the wheel");
 
         beats.def = 3.f / 15.f;
         beats.steps = 15;
@@ -1205,8 +1311,8 @@ struct SequenceView : juce::Component
             const int u = 1 << juce::roundToInt (v * 4.f);
             if (u != ctx.view.pattern.beatUnit) ctx.edit ([u] (cs::Project& p) { pat::setTimeSignature (p, p.pattern.beatsPerBar, u); });
         };
-        beats.setTooltip ("Beats in a bar");
-        unit.setTooltip ("Beat unit");
+        beats.setTooltip ("Time signature: beats in a bar");
+        unit.setTooltip ("Time signature: the note value of a beat");
 
         for (auto* comp : std::initializer_list<juce::Component*> { &choose, &previous, &next, &random, &swing, &gridLeft, &shiftMode, &gridRight,
                  &half, &twice, &division, &beats, &unit, &lock, &gridSettings, &rndClear, &grid })
@@ -1223,10 +1329,19 @@ struct SequenceView : juce::Component
     void showShiftMode()
     {
         shiftMode.label = shiftBySlice ? "Slice" : "Grid";
-        const auto tip = juce::String (shiftBySlice ? "Shift by slice" : "Shift by grid step")
-                         + juce::String::fromUTF8 (" \xc2\xb7 click to switch");
+        const auto tip = juce::String (shiftBySlice ? "Slice: the rhythm stays, the slices move one cell along"
+                                                    : "Grid: the whole sequence moves one grid step")
+                         + juce::String::fromUTF8 (" \xc2\xb7 click the middle to switch");
         for (auto* b : { &gridLeft, &shiftMode, &gridRight }) b->setTooltip (tip);
         shiftMode.repaint();
+    }
+
+    // the bar buttons say why they cannot be used
+    void showBarTips()
+    {
+        const int bars = ctx.view.pattern.bars;
+        half.setTooltip (bars > 1 ? "Half as many bars: the first half stays" : "Half as many bars: the pattern is one bar already");
+        twice.setTooltip (bars < 8 ? "Twice as many bars: the pattern plays twice" : "Twice as many bars: eight bars is the most");
     }
 
     void applyPreset (int delta)
@@ -1240,6 +1355,7 @@ struct SequenceView : juce::Component
     {
         choose.label = ctx.view.pattern.preset < 0 ? juce::String::fromUTF8 ("Choose\xe2\x80\xa6") : pat::presetName (ctx.view.pattern.preset);
         bar.refresh();
+        showBarTips();
         if (bar.cell() != nullptr)
         {
             // under the selected cell, clear of the text on either side

@@ -46,9 +46,10 @@ public:
                   const PlayerOutput&, int numSamples);
 
     // From any thread: audition a slice (slice < 0 plays the whole loop), optionally with a cell's
-    // pitch, gain, bus sends and place in the slice (Cell::skip). stopPreview() ends it.
+    // pitch, gain, bus sends, place in the slice (Cell::skip) and moved audio (Cell::slide).
+    // stopPreview() ends it.
     void preview (SliceRef ref, float semis = 0.0f, float gainDb = 0.0f, bool bus1 = false, bool bus2 = false,
-                  float skipBeats = 0.0f) noexcept;
+                  float skipBeats = 0.0f, float slideBeats = 0.0f) noexcept;
     void stopPreview() noexcept;
 
     const HitList& hits (int chain) const noexcept { return hitLists[(size_t) chain]; }
@@ -88,6 +89,7 @@ private:
         int note = 0, drum = 0, length = 0;
         float semis = 0.0f, gain = 1.0f;
         float skip = 0.0f;                 // beats into the slice, as Cell::skip
+        float slide = 0.0f;                // beats the slice's audio is moved by, as Cell::slide
         bool bus1 = false, bus2 = false;   // previews only; sequencer hits read their cell
         bool joins = false;                // sequencer: the next cell plays on from where this one stops
         const Cell* cell = nullptr;
@@ -123,7 +125,7 @@ private:
     float duckEnv = 0.0f, duckTarget = 0.0f;
 
     std::atomic<int> previewRequest { 0 };
-    std::atomic<float> previewSemis { 0.0f }, previewGain { 1.0f }, previewSkip { 0.0f };
+    std::atomic<float> previewSemis { 0.0f }, previewGain { 1.0f }, previewSkip { 0.0f }, previewSlide { 0.0f };
     std::atomic<int> previewSends { 0 };   // bit 0: bus 1, bit 1: bus 2
     std::atomic<float> playhead { -1.0f };
     std::atomic<int> lastLoop { -1 }, lastSlice { -1 }, voicesActive { 0 };

@@ -22,6 +22,39 @@ struct ModeTile : Btn
     }
 };
 
+// The loop's waveform in the loop settings' header, with its slices as gaps. Click hides or shows them.
+struct LoopWave : juce::Component, juce::SettableTooltipClient
+{
+    Context& ctx;
+    static inline bool showSlices = true;
+
+    explicit LoopWave (Context& c) : ctx (c) { showTip(); }
+    void showTip() { setTooltip (showSlices ? "Hide the slices" : "Show the slices"); }
+
+    void paint (juce::Graphics& g) override
+    {
+        if (ctx.selectedLoop < 0) return;
+        const auto& l = ctx.view.loops[(size_t) ctx.selectedLoop];
+        if (! l.loaded()) return;
+        const auto r = getLocalBounds().toFloat();
+        const int len = l.source->length();
+        g.setColour (col::tag);
+        drawWave (g, *l.source, 0, len, r);
+        if (! showSlices || len <= 0) return;
+        g.setColour (col::panel);
+        for (int s : l.starts)
+            if (s > 0)
+                g.fillRect (r.getX() + (float) s / (float) len * r.getWidth() - 0.75f, r.getY(), 1.5f, r.getHeight());
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! getLocalBounds().contains (e.getPosition())) return;
+        showSlices = ! showSlices;
+        showTip();
+        repaint();
+    }
+};
+
 // Loop settings: the panel beside the loop's circle (docs/ui-layout.md, Loop settings). The slicing
 // controls edit `pending` until Apply Slicing; the slice settings part folds away.
 struct LoopPanel : juce::Component
@@ -39,6 +72,7 @@ struct LoopPanel : juce::Component
     Btn replace, solo { "S", {} }, mute { "M", {} }, remove, close, play, half, twice,
         clearRange { "Clear", {} }, apply { "Apply Slicing", {} }, autoKey { "Auto", {} }, keyRoot, keyScale, minGap, fold;
     Toggle stretch, drum;
+    LoopWave wave { ctx };
     std::array<ModeTile, 5> modes;
     Drag pitch, gain, tempo, sensitivity, count, gridBpm, gridDiv, from, to, declick;
     std::function<void (int)> chooseReplacement;
@@ -76,13 +110,15 @@ struct LoopPanel : juce::Component
         play.onClick = [this] { ctx.proc.engine.player.preview ({ ctx.selectedLoop, -1 }); };
         half.onClick = [this] { editLoop ([] (cs::Loop& l) { l.tempo = juce::jmax (20.0, l.tempo * 0.5); }); };
         twice.onClick = [this] { editLoop ([] (cs::Loop& l) { l.tempo = juce::jmin (400.0, l.tempo * 2.0); }); };
-        half.setTooltip ("Half the tempo");
-        twice.setTooltip ("Twice the tempo");
+        half.setTooltip ("Halve the tempo: the loop counts as twice as long in beats");
+        twice.setTooltip ("Double the tempo: the loop counts as half as long in beats");
         stretch.isOn = [this] { return loop().stretch; };
         stretch.onClick = [this] { editLoop ([] (cs::Loop& l) { l.stretch = ! l.stretch; }); };
-        stretch.setTooltip ("Stretch the loop to the project tempo");
-        drum.isEnabledNow = [] { return false; };
-        drum.setTooltip ("Not available yet");
+        stretch.setTooltip ("Timestretch: the loop follows the project tempo without changing pitch");
+        drum.isOn = [this] { return loop().drum; };
+        drum.onClick = [this] { editLoop ([] (cs::Loop& l) { l.drum = ! l.drum; }); };
+        drum.setTooltip ("Drum: each hit rings on to the end of its slice, keeping its whole tail, instead of stopping "
+                         "with its cell; the next hit still cuts it. Works with every slicing mode, no Apply needed.");
         clearRange.onClick = [this] { pending.rangeStart = pending.rangeEnd = 0.0; recount(); };
         apply.isOn = [] { return true; };
         apply.onClick = [this] { ctx.proc.shared.reslice (ctx.selectedLoop, pending); ctx.sync(); };
@@ -176,7 +212,7 @@ struct LoopPanel : juce::Component
             d->boxFill = col::lane;
         }
 
-        for (auto* comp : std::initializer_list<juce::Component*> { &replace, &solo, &mute, &remove, &close, &play, &half, &twice,
+        for (auto* comp : std::initializer_list<juce::Component*> { &wave, &replace, &solo, &mute, &remove, &close, &play, &half, &twice,
                  &stretch, &drum, &clearRange, &apply, &pitch, &gain, &tempo, &sensitivity, &minGap, &count, &gridBpm, &gridDiv,
                  &from, &to, &declick, &keyRoot, &keyScale, &autoKey, &fold })
             addAndMakeVisible (comp);
@@ -342,6 +378,7 @@ struct LoopPanel : juce::Component
         remove.setBounds (426, 13, 24, 24);
         close.setBounds (472, 13, 24, 24);
         play.setBounds (16, 48, 32, 32);
+        wave.setBounds (59, 52, 435, 25);
 
         pitch.setBounds (16, 109, 78, 26);
         gain.setBounds (104, 109, 78, 26);
@@ -396,8 +433,6 @@ struct LoopPanel : juce::Component
         const float semis = cs::totalSemitones (ctx.view, ctx.selectedLoop);
         if (semis != 0.f) info << dot << (semis > 0 ? "+" : "") << juce::roundToInt (semis) << " st";
         drawLabel (g, info, { 16 + nameW + 12, 17, 300 - nameW, 16 }, col::dim, 10.f);
-        g.setColour (col::tag);
-        drawWave (g, *l.source, 0, l.source->length(), { 59.f, 52.f, 435.f, 25.f });
 
         const std::pair<const char*, int> labels[] { { "Pitch", 16 }, { "Gain", 104 }, { "Tempo", 192 } };
         for (auto& [text, x] : labels)
@@ -417,7 +452,7 @@ struct LoopPanel : juce::Component
 
         g.setColour (col::line);
         g.fillRect (417, 228, 1, 46);
-        drawLabel (g, "Drum", { 429, 258, 60, 14 }, col::faint, 9.5f, juce::Justification::centred);
+        drawLabel (g, "Drum", { 429, 258, 60, 14 }, col::dim, 9.5f, juce::Justification::centred);
 
         const auto mode = pending.mode;
         auto row = [&] (const juce::String& text, int y) { drawLabel (g, text, { 16, y, 110, 26 }, col::text, 10.5f); };

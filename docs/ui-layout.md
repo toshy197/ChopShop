@@ -130,7 +130,7 @@ Lane 16,572 1248 x 86:
 - 32 steps of 39 px. Beat lines (every 4 steps) 1 px, step lines 0.5 px.
 - Bar.beat numbers at y 577, 7 px right of each beat line.
 - Cells y 591..658. Each cell: the slice's colour as a 1.4 px line down its left edge; waveform centred with a thin dark outline; tags at +6,+3 (`B1`, `B2`, `×2`).
-- Selected cell: lighter fill over the whole cell; fade handles 5 x 5 in the top corners; gate handle 10 x 6 on the bottom edge at the gate point; stretch handle a flat white bar inside the top edge.
+- Selected cell: lighter fill over the whole cell; fade handles 5 x 5 in the top corners; gate handle 10 x 6 on the bottom edge at the gate point; stretch handle a flat white bar inside the top edge. The app draws the original's <> tab there instead (28 x 15 at the top centre, accent border; a dot beside it when the audio is slid), shown when the cell is at least 34 px wide.
 - Playhead: 1.5 px line, 5 px glow, 8 x 6 cap at the top.
 
 Under the lane:
@@ -207,7 +207,7 @@ Fields:
 
 Slice settings:
 - Divider at y 297; collapse chevron 664,310; "Slice Settings" 685,309; summary at the right ("Transient · 219 Slices").
-- Mode tiles 73 x 52 at x 666 / 745 / 824 / 903 / 982, y 338 (icon 19 px, label below). Divider at 1067; Drum switch 1094,348 with label "Drum" (disabled in the app).
+- Mode tiles 73 x 52 at x 666 / 745 / 824 / 903 / 982, y 338 (icon 19 px, label below). Divider at 1067; Drum switch 1094,348 with label "Drum". The header waveform (709,165 435 x 25) shows slice gaps; a click hides them.
 - Rows from y 404:
   - Transient: Sensitivity bar 780,407 260 x 20 with value box 1052,404 92 x 26 ("219 Slices"); Min Gap 780,436 w104; Range 780 → 923 and Clear 1052; De-click 780,500.
   - RMS: Sensitivity, and "Level-based slice detection".

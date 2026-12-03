@@ -129,11 +129,12 @@ void Player::reset()
     voicesActive = 0;
 }
 
-void Player::preview (SliceRef ref, float semis, float gainDb, bool bus1, bool bus2, float skipBeats) noexcept
+void Player::preview (SliceRef ref, float semis, float gainDb, bool bus1, bool bus2, float skipBeats, float slideBeats) noexcept
 {
     if (ref.loop < 0) return;
     previewSemis = semis;
     previewSkip = skipBeats;
+    previewSlide = slideBeats;
     previewGain = juce::Decibels::decibelsToGain (gainDb, -60.f);
     previewSends = (bus1 ? 1 : 0) | (bus2 ? 2 : 0);
     previewRequest = 1 + ref.loop + kMaxLoops * (juce::jmax (-1, ref.slice) + 1);
@@ -228,7 +229,7 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double bpm, 
             if (repeats == 1 && next != nullptr && next->skip > 0.f && next->repeats == 1)
             {
                 bool nextNudged = false;
-                joins = heard (nextLap, *next, nextNudged) == ref && ! nextNudged;
+                joins = heard (nextLap, *next, nextNudged) == ref && ! nextNudged && next->slide == c.slide;
             }
 
             for (int r = 0; r < repeats; ++r)
@@ -242,6 +243,7 @@ void Player::scheduleSequencer (const Project& pr, const Macros& m, double bpm, 
                 e.cell = &c;
                 e.semis = semis;
                 e.skip = skip;
+                e.slide = nudged ? 0.f : c.slide;
                 e.joins = joins;
                 e.length = juce::jmax (1, juce::roundToInt (hitPpq / pps));
                 push (e);
@@ -304,14 +306,30 @@ void Player::start (const Project& pr, const Macros& m, const Event& e)
     end = juce::jmin (end, src.sample->length());
     if (begin < 0 || end - begin < 2) return;
 
-    // A cell that starts inside its slice (Cell::skip): the same share of the slice in the audio
-    // played, which is the stretched copy when there is one.
-    double pos = begin;
-    if (e.skip > 0.f && e.ref.slice >= 0)
+    // Beats of the loop's own audio to samples of the audio played, which is the stretched copy when
+    // there is one: the same share of the slice.
+    double perBeat = 0.0;
+    if (e.ref.slice >= 0)
     {
         const int s = e.ref.slice, count = (int) loop.starts.size();
         const double length = (s + 1 < count ? loop.starts[(size_t) s + 1] : loop.end) - loop.starts[(size_t) s];
-        pos += patterns::sourceSamplesOf (loop, e.skip) / juce::jmax (1.0, length) * (end - begin);
+        perBeat = patterns::sourceSamplesOf (loop, 1.0) / juce::jmax (1.0, length) * (end - begin);
+    }
+
+    // A cell whose audio is moved (Cell::slide) plays as much audio from elsewhere in the loop,
+    // across slice boundaries, never outside the loop's audio.
+    if (e.slide != 0.f && perBeat > 0.0)
+    {
+        const int shift = juce::jlimit (-begin, src.sample->length() - end, juce::roundToInt (e.slide * perBeat));
+        begin += shift;
+        end += shift;
+    }
+
+    // A cell that starts inside its slice (Cell::skip)
+    double pos = begin;
+    if (e.skip > 0.f && perBeat > 0.0)
+    {
+        pos += e.skip * perBeat;
         if ((double) end - pos < 2.0) return;   // nothing of the slice left to play
     }
 
@@ -342,7 +360,9 @@ void Player::start (const Project& pr, const Macros& m, const Event& e)
         // A hit that the next cut part plays on from runs on by the de-click time and fades out while
         // that part fades in, so the two add up to the unbroken sound.
         v.joins = e.joins && gated >= e.length && early <= 0.f;
-        v.length = juce::jmin (v.length, gated + (v.joins ? v.declick : 0));
+        // Drum: an ungated hit keeps its whole tail, to the end of its slice; the next hit still stops it
+        const bool rings = loop.drum && gate >= 1.f && c.repeats == 1;
+        if (! rings) v.length = juce::jmin (v.length, gated + (v.joins ? v.declick : 0));
         v.length = juce::jmax (1, juce::roundToInt ((float) v.length * (1.f - 0.6f * early)));
         v.fadeIn = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeIn + 0.5f * late));
         v.fadeOut = juce::roundToInt ((float) v.length * juce::jmin (1.f, c.fadeOut + 0.5f * early));
@@ -485,6 +505,7 @@ void Player::process (const Project& pr, const Macros& m, const Transport& t, co
             e.semis = previewSemis.load();
             e.gain = previewGain.load();
             e.skip = previewSkip.load();
+            e.slide = previewSlide.load();
             const int sends = previewSends.load();
             e.bus1 = (sends & 1) != 0;
             e.bus2 = (sends & 2) != 0;

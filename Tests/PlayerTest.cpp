@@ -345,6 +345,50 @@ static void testCutParts()
     CHECK (std::abs (o.at (300) - sine (beat (1) + 300)) < 1.0e-4f, "preview a cut part from its place in the slice");
 }
 
+// Cell::slide moves the audio a cell plays through the loop; Loop::drum lets hits ring past their cell.
+static void testSlideAndDrum()
+{
+    auto pr = quarters();
+    pr.pattern.cells[0].slide = 0.5f;                // a slice is half a beat: the next slice's audio
+    pr.pattern.cells[1].slide = -0.5f;               // the previous one's
+    pr.pattern.cells[3].slide = 0.5f;                // past the loop's end: stays where it is
+    auto o = run (pr, {}, kBar);
+    CHECK (near (o.at (100), 0.2f) && near (o.at (kSlice - 200), 0.2f) && o.at (kSlice + 200) == 0.f,
+           "slide: a cell plays the audio half a beat later, for its slice's length");
+    CHECK (near (o.at (beat (1) + 100), 0.1f), "slide: back into the slice before");
+    CHECK (near (o.at (beat (3) + 100), 0.4f), "slide: kept inside the loop's audio");
+
+    pr.pattern.cells[2].slide = 0.25f;               // across a slice boundary
+    o = run (pr, {}, kBar);
+    CHECK (near (o.at (beat (2) + 100), 0.3f) && near (o.at (beat (2) + kSlice / 2 + 100), 0.4f),
+           "slide: plays across the slice boundary");
+    CHECK (identical (run (pr, {}, kBar, 37).dry, run (pr, {}, kBar, 4096).dry), "slide: block size makes no difference");
+
+    Player p;
+    p.prepare (kTestSr);
+    p.preview ({ 0, 0 }, 0.f, 0.f, false, false, 0.f, 0.5f);
+    CHECK (near (run (pr, {}, 4096, 512, false, {}, &p).at (300), 0.2f), "slide: preview plays the moved audio");
+
+    pr = makeProject();                              // one-step cells, slices two steps long
+    addCell (pr, 0, 1, 0);
+    addCell (pr, 8, 1, 2);
+    o = run (pr, {}, kBar);
+    CHECK (near (o.at ((int) kStep - 200), 0.1f) && o.at ((int) kStep + 200) == 0.f, "drum off: a hit stops with its cell");
+    pr.loops[0].drum = true;
+    o = run (pr, {}, kBar);
+    CHECK (near (o.at ((int) kStep + 200), 0.1f) && near (o.at (kSlice - 200), 0.1f) && o.at (kSlice + 200) == 0.f,
+           "drum: a hit rings to the end of its slice");
+    pr.pattern.cells[0].gate = 0.5f;
+    o = run (pr, {}, kBar);
+    CHECK (o.at ((int) (kStep * 0.5) + 200) == 0.f, "drum: a gated hit still stops with its gate");
+
+    pr = makeProject();                              // the next hit still cuts a ringing one
+    pr.loops[0].drum = true;
+    addCell (pr, 0, 1, 0);
+    addCell (pr, 1, 1, 3);
+    CHECK (near (run (pr, {}, kBar).at ((int) kStep + 400), 0.4f), "drum: the next hit cuts the ring");
+}
+
 static void testMidiOnly()
 {
     const auto pr = quarters();
@@ -578,6 +622,7 @@ int main()
     testCellFeatures();
     testOffsets();
     testCutParts();
+    testSlideAndDrum();
     testMidiOnly();
     testMacros();
     testBusesAndMix();

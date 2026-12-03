@@ -390,7 +390,7 @@ juce::ValueTree SharedProject::toValueTree() const
         lt.setProperty ("slicing", join ({ (int) s.mode, s.sensitivity, s.minGap, s.rangeStart, s.rangeEnd,
                                            s.declickMs, s.fixedCount, s.gridDiv, s.gridBpm }), nullptr);
         lt.setProperty ("mix", join ({ l.tempo, l.key, l.pitch, l.gainDb, (int) l.stretch, (int) l.mute, (int) l.solo,
-                                       (int) l.keyMajor }), nullptr);
+                                       (int) l.keyMajor, (int) l.drum }), nullptr);
         juce::StringArray starts;
         for (int v : l.starts) starts.add (juce::String (v));
         lt.setProperty ("starts", starts.joinIntoString (","), nullptr);
@@ -406,7 +406,7 @@ juce::ValueTree SharedProject::toValueTree() const
     for (auto& r : pat.pids) pids.add (juce::String (r.loop) + ":" + juce::String (r.slice));
     for (auto& c : pat.cells)
         cells.add (join ({ c.start, c.length, c.pid, (int) c.locked, c.gate, c.repeats, c.fadeIn, c.fadeOut,
-                           c.curveIn, c.curveOut, c.gainDb, c.pitch, (int) c.bus1, (int) c.bus2, c.offset, c.skip }));
+                           c.curveIn, c.curveOut, c.gainDb, c.pitch, (int) c.bus1, (int) c.bus2, c.offset, c.skip, c.slide }));
     for (auto& r : p.keyMap) keys.add (juce::String (r.loop) + ":" + juce::String (r.slice));
     pt.setProperty ("pids", pids.joinIntoString (";"), nullptr);
     pt.setProperty ("cells", cells.joinIntoString (";"), nullptr);
@@ -487,6 +487,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
                 l.mute = m[5].getIntValue() != 0;
                 l.solo = m[6].getIntValue() != 0;
                 l.keyMajor = m.size() > 7 && m[7].getIntValue() != 0;
+                l.drum = m.size() > 8 && m[8].getIntValue() != 0;   // 1.2.0
             }
 
             const int len = audio->length();
@@ -543,6 +544,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
                 c.bus2 = f[13].getIntValue() != 0;
                 c.offset = f.size() > 14 ? juce::jlimit (kMinCellOffset, kMaxCellOffset, f[14].getFloatValue()) : 0.f;
                 c.skip = f.size() > 15 ? juce::jlimit (0.f, kMaxSkipBeats, f[15].getFloatValue()) : 0.f;   // 0.8.2
+                c.slide = f.size() > 16 ? juce::jlimit (-kMaxSlideBeats, kMaxSlideBeats, f[16].getFloatValue()) : 0.f;   // 1.2.0
                 pat.cells.push_back (c);
             }
             const auto keys = juce::StringArray::fromTokens (child.getProperty ("keys").toString(), ";", "");

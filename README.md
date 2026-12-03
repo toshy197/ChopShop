@@ -22,11 +22,13 @@ No third-party samples are included. Everything you hear comes from your own fil
   - One Shot: the whole loop as one slice.
 - Every mode has a range (from / to) and a de-click time. The slice count updates as you change settings; nothing changes until *Apply Slicing*.
 - Up to 288 slices per loop. Double-click the waveform to add or remove a marker.
+- *Drum*: hits from that loop ring on to the end of their slice instead of stopping with their cell; the next hit still cuts them. Works with every mode and needs no Apply.
 
 **Sequence**
 - 31 rhythm presets (straight, dotted, triplet) and 40 slice patterns in 8 groups, plus a Randomize that makes a new rhythm of about the hits you ask for.
 - Double-click inside a cell to cut it on the nearest grid line. The second part keeps the slice and plays on from where the first part stops, so a cut alone does not change the sound. Each part can then be shuffled, pitched, gated or moved on its own. The loop's slices are not touched.
 - Each cell shows the audio it really plays: from its place in the slice, for as long as the cell lasts. When the slice is shorter than the cell, the rest of the cell stays empty.
+- The selected cell has a <> tab at the top. Drag it to slide the audio under the cell (it can reach into the slices before and after), Alt-drag to slide every cell together, Ctrl-drag to move the slice to another cell. Double-click it to put the audio back.
 - Length 1–8 bars, grid 1/4, 1/8, 1/8T, 1/16, 1/16T or 1/32, time signature 1–16 / 1, 2, 4, 8 or 16, swing, and *Lock len*.
 - The shift arrows have two modes. *Grid* moves the whole sequence one step. *Slice* keeps the rhythm and moves the sounds one cell along.
 - Each cell has a slice, gate, repeats (1–8), fade in and out with curves, gain, pitch, and sends to bus 1 and bus 2.
@@ -100,7 +102,9 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 | Sequence | double-click | in a cell: cut it on the nearest grid line; in a gap: add a cell; on a handle: reset it |
 | Sequence | click a cell, then drag its handles | fades and curves (top), gate (bottom triangle); only the selected cell has handles |
 | Sequence | right-click | lock or unlock a cell (also an empty gap) |
-| Sequence | drag a cell onto another | swap their contents |
+| Sequence | drag a cell onto another / into a gap | swap their contents / move it there |
+| Sequence | drag the <> tab (Alt: every cell, Ctrl: move the slice) | slide the audio inside the cell |
+| Loop settings | click the waveform at the top | hide or show its slices |
 | Sequence | click a cell | hear it with its own pitch, gain and bus sends |
 | Sequence | Delete (or Backspace) | remove the selected cell and select the next one |
 | Sequence | wheel / Shift + wheel / drag the bar under the lane | zoom around the pointer / scroll / move the view |

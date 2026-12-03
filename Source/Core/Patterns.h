@@ -87,6 +87,11 @@ void setCellSlice (Project&, int cell, SliceRef);
 void shuffleCell (Project&, int cell, juce::Random&);
 void resizeCell (Project&, int cell, int newStart, int newLength);   // clamped to the neighbours
 void swapCells (Project&, int a, int b);                     // contents move, positions stay
+// Moves a cell's sound to `step`: onto another cell it swaps with it; into a gap the cell goes there,
+// as long as the gap allows. Returns the cell's new index (or `cell` when nothing moved).
+int moveCell (Project&, int cell, int step);
+// How far Cell::slide can go for this cell, in beats: its slice's audio stays inside the loop.
+void slideRange (const Project&, const Cell&, float& lowest, float& highest);
 void copyToNext (Project&, int cell);
 void toggleLock (Project&, int step);                        // on empty space: locks the gap
 
