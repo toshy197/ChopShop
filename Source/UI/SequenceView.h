@@ -1126,6 +1126,7 @@ struct PresetPanel : Popover
         const char* names[] { "Complexity", "Hits", "Slices" };
         for (int i = 0; i < 3; ++i) m.addItem (i + 1, names[i], true, i == sortMode);
         const juce::Component::SafePointer<PresetPanel> self (this);
+        m.setLookAndFeel (&getLookAndFeel());   // the theme's colours, not JUCE's default
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&sortBox), [self] (int r)
         {
             if (self == nullptr || r <= 0) return;

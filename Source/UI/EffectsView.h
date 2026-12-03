@@ -182,8 +182,10 @@ struct FxSlotView : juce::Component
         const bool wet = chain < 2;
         editSlot ([m, wet] (cs::FxSlot& s)
         {
-            // keep the knobs when both modes share them
-            const bool sameKnobs = juce::String (cs::fxInfo (s.type, s.mode).params[0].name) == cs::fxInfo (s.type, m).params[0].name;
+            // keep the knobs when both modes share them. An unused knob has no name (a null pointer):
+            // read it as "" so it compares safely (the Conv reverbs have no first knob).
+            auto firstKnob = [&s] (int mode) { const char* n = cs::fxInfo (s.type, mode).params[0].name; return juce::String (n != nullptr ? n : ""); };
+            const bool sameKnobs = firstKnob (s.mode) == firstKnob (m);
             if (sameKnobs) s.mode = m;
             else s = cs::defaultSlot (s.type, m, wet);
         });
@@ -197,6 +199,7 @@ struct FxSlotView : juce::Component
         m.addSeparator();
         m.addItem (1, "Remove effect");
         const juce::Component::SafePointer<FxSlotView> self (this);
+        m.setLookAndFeel (&getLookAndFeel());   // the theme's colours, not JUCE's default
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&type), [self] (int r)
         {
             if (self != nullptr && r > 0) self->chooseType ((cs::FxType) (r - 1));
@@ -207,6 +210,7 @@ struct FxSlotView : juce::Component
         juce::PopupMenu m;
         for (int i = 0; i < cs::fxModeCount (fx().type); ++i) m.addItem (i + 1, cs::fxInfo (fx().type, i).name, true, fx().mode == i);
         const juce::Component::SafePointer<FxSlotView> self (this);
+        m.setLookAndFeel (&getLookAndFeel());
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&mode), [self] (int r)
         {
             if (self != nullptr && r > 0) self->chooseMode (r - 1);

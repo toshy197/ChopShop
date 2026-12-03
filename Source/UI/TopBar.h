@@ -37,6 +37,7 @@ struct DragAudioButton : juce::Component, juce::SettableTooltipClient
         for (int n : { 1, 2, 4, 8 })
             m.addItem (n, juce::String (n) + (n == 1 ? " pass" : " passes"), true, n == laps);
         const juce::Component::SafePointer<DragAudioButton> self (this);
+        m.setLookAndFeel (&getLookAndFeel());   // the theme's colours, not JUCE's default
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [self] (int r)
         {
             if (self != nullptr && r > 0) { self->laps = r; self->repaint(); }

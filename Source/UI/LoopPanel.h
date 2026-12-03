@@ -278,6 +278,7 @@ struct LoopPanel : juce::Component
     void menu (Btn& target, juce::PopupMenu m, Fn chosen)
     {
         const juce::Component::SafePointer<LoopPanel> self (this);
+        m.setLookAndFeel (&getLookAndFeel());   // the theme's colours, not JUCE's default
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [self, chosen] (int r)
         {
             if (self != nullptr && r > 0) chosen (*self, r);

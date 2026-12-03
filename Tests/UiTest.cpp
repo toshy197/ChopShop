@@ -786,6 +786,31 @@ int main (int argc, char** argv)
             CHECK (view.chains[2].slots[3].type == FxType::Glitch && ! empty.picking && empty.type.isVisible(), "the picker adds the effect");
             empty.chooseType (FxType::None);
             CHECK (view.chains[2].slots[3].type == FxType::None, "remove an effect");
+
+            // every mode of every effect, from every other mode (1.4.0 crashed going to a Conv reverb,
+            // whose first knob is unused)
+            bool allModes = true;
+            for (int t = 1; t < kFxTypes; ++t)
+            {
+                empty.chooseType ((FxType) t);
+                for (int from = 0; from < fxModeCount ((FxType) t); ++from)
+                    for (int to = 0; to < fxModeCount ((FxType) t); ++to)
+                    {
+                        empty.chooseMode (from);
+                        empty.chooseMode (to);
+                        allModes = allModes && view.chains[2].slots[3].type == (FxType) t && view.chains[2].slots[3].mode == to;
+                    }
+            }
+            CHECK (allModes, "every effect switches between all its modes");
+            empty.chooseType (FxType::Reverb);
+            empty.chooseMode (3);   // Conv Room
+            const float convMix = view.chains[2].slots[3].p[7];
+            root.ctx.edit ([] (cs::Project& p) { p.chains[2].slots[3].p[7] = 0.123f; });
+            empty.chooseMode (8);   // Conv Cathedral: the same knobs, kept
+            CHECK (view.chains[2].slots[3].mode == 8 && std::abs (view.chains[2].slots[3].p[7] - 0.123f) < 1e-6f, "Conv to Conv keeps the knobs");
+            empty.chooseMode (0);   // Hall: other knobs, back to defaults
+            CHECK (view.chains[2].slots[3].mode == 0 && std::abs (view.chains[2].slots[3].p[7] - convMix) < 1e-6f, "Conv to Hall resets the knobs");
+            empty.chooseType (FxType::None);
         }
         fx.slots[0]->chooseType (FxType::Dynamics);
         fx.slots[1]->chooseType (FxType::Filter);

@@ -400,6 +400,8 @@ struct LookAndFeel : juce::LookAndFeel_V4
         setColour (juce::PopupMenu::backgroundColourId, col::panel);
         setColour (juce::PopupMenu::textColourId, col::text);
         setColour (juce::PopupMenu::highlightedBackgroundColourId, col::chosen);
+        setColour (juce::PopupMenu::highlightedTextColourId, col::hot);
+        setColour (juce::PopupMenu::headerTextColourId, col::dim);
         setColour (juce::TextEditor::backgroundColourId, col::raised);
         setColour (juce::TextEditor::outlineColourId, col::line);
         setColour (juce::TextEditor::focusedOutlineColourId, col::accent);
