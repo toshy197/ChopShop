@@ -60,6 +60,43 @@ struct DragAudioButton : juce::Component, juce::SettableTooltipClient
 
 //==============================================================================
 // The Guide menu: 234 x 413 under the Guide dropdown, as the design.
+// Settings, from the button beside Drag Audio. For now the interface size, in fixed steps; it is
+// remembered for every project.
+struct SettingsPanel : Popover
+{
+    static constexpr float kSizes[] { 0.5f, 0.75f, 1.f, 1.25f, 1.5f, 1.75f, 2.f, 2.5f, 3.f };
+    std::array<Btn, 9> sizes;   // one per entry of kSizes
+    std::function<float()> scale;
+    std::function<void (float)> setScale;
+
+    SettingsPanel (std::function<float()> current, std::function<void (float)> apply)
+        : Popover ("Settings", false), scale (std::move (current)), setScale (std::move (apply))
+    {
+        for (size_t i = 0; i < sizes.size(); ++i)
+        {
+            auto& b = sizes[i];
+            const float s = kSizes[i];
+            b.label = juce::String (juce::roundToInt (s * 100.f)) + "%";
+            b.look = Btn::Look::chip;
+            b.text (10.5f, col::soft);
+            b.isOn = [this, s] { return scale && std::abs (scale() - s) < 0.01f; };
+            b.onClick = [this, s] { if (setScale) setScale (s); for (auto& o : sizes) o.repaint(); };
+            addAndMakeVisible (b);
+        }
+    }
+    void paint (juce::Graphics& g) override
+    {
+        Popover::paint (g);
+        drawLabel (g, "Interface size", { 16, 48, 200, 16 }, col::dim, 10.f);
+    }
+    void resized() override
+    {
+        placeClose (14.f, 18, 16);
+        for (size_t i = 0; i < sizes.size(); ++i)
+            sizes[i].setBounds (16 + 66 * (int) (i % 5), 72 + 34 * (int) (i / 5), 60, 26);
+    }
+};
+
 struct GuidePanel : Popover
 {
     Context& ctx;
@@ -135,7 +172,7 @@ struct TopBar : juce::Component
         slices { "Slices", {} }, guide;
     Switch midiOnly { "MIDI only", {} };
     Drag pitch, out;
-    std::function<void()> openLibrary, openGuide;
+    std::function<void()> openLibrary, openGuide, openSettings;
     int shownBpm = -1;
     bool shownOn = false, shownStop = false;
     float shownGain = -1.f;
@@ -146,8 +183,8 @@ struct TopBar : juce::Component
         passes.glyph = &icons::chevronDown;
         passes.onClick = [this] { drag.showPasses(); };
         passes.setTooltip ("How many passes Drag Audio renders");
-        refresh_.glyph = &icons::refresh;   // a placeholder: no function yet
-        refresh_.setTooltip ("Not in use yet");
+        refresh_.glyph = &icons::refresh;   // the design's icon; it opens the settings
+        refresh_.setTooltip ("Settings");
 
         library.glyph = &icons::music;
         library.look = randomize.look = Btn::Look::flat;
@@ -169,6 +206,7 @@ struct TopBar : juce::Component
         midiOnly.text (10.f, col::dim);
 
         library.onClick = [this] { if (openLibrary) openLibrary(); };
+        refresh_.onClick = [this] { if (openSettings) openSettings(); };
         play.look = Btn::Look::bare;
         play.onClick = [this] { ctx.setParam (ids::play, ctx.param (ids::play) > 0.5f ? 0.f : 1.f); };
         play.isOn = [this] { return ctx.param (ids::play) > 0.5f || ctx.proc.isRunning(); };

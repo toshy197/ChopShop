@@ -66,5 +66,15 @@ The owner sent hover texts from the original (2026-12-03). Behaviour follows the
   - **Double-click:** back in place (Alt: every cell).
   - Swaps carry the slide with the sound. A cell that gets another slice (Shuffle, *Slices*, a dropped slice) plays it unmoved. Nudge's replacement slices are not moved.
 - **Drum** (slice settings) is on per loop and applies at once, without Apply Slicing. Its hover text in the original: "each slice plays its hit right up to the next one, keeping its whole tail (with any mode)". Our reading: a sequence hit from that loop is not stopped at the end of its cell but rings to the end of its slice; the next hit still cuts it. A gate below 100 % (cell or macro) and repeats still stop it as before. The cell's waveform shows only what fits in the cell.
-- **The loop's waveform** in the loop settings header shows its slices as gaps; clicking it hides or shows them ("Hide the slices" in the original).
-- **Hover texts** were rewritten for most controls in our own words, following what the original's say. The sequence's ÷2 and ×2 say why they can't be used. In the original those two change the speed (double / half speed); ours halve or double the number of bars, which is unchanged for now.
+- **The loop's waveform** in the loop settings header shows its slices as gaps; clicking it folds the slice settings away or opens them, as in the original (1.3; 1.2 hid the gaps instead).
+- **Hover texts** were rewritten for most controls in our own words, following what the original's say. The sequence's ÷2 and ×2 say why they can't be used.
+
+## Speed, Space and settings (1.3)
+
+- **÷2 / ×2 change the speed**, as in the original (owner's choice, 2026-12-03):
+  - ×2 (half speed) doubles every cell and the number of bars. Refused past 8 bars.
+  - ÷2 (double speed) halves every cell. If a cell has an odd length the grid gets twice as fine instead (1/16 to 1/32, 1/8T to 1/16T). Refused when that would need a step shorter than 1/32 (or 1/16T). With two or more bars the bar count halves; a one-bar pattern plays twice in its bar.
+  - Cut parts keep playing on from the right place (their start in the slice scales with the speed). Slides, pitch and the rest stay.
+- **The bar count** is now its own box (1–8, drag or wheel) where the design writes it: more bars repeat the pattern, fewer cut it off. Before 1.3, ÷2 and ×2 did this.
+- **Space** starts and stops the sequence from the plugin window while the DAW is stopped (the same as the Play button). While the DAW plays, the plugin leaves Space alone. On Windows, JUCE posts keys the plugin did not use to the host's window, so the DAW's own Space should still work. When Space is handled, its key-down and key-up are claimed too, so the host does not also get them. The editor takes the keyboard focus when clicked; text boxes keep Space for typing. When the DAW starts playing, the internal Play switches off, so stopping the DAW does not set the plugin's sequence running.
+- **Settings** opens from the button beside Drag Audio (the design's refresh icon stays). For now it holds the interface size: 50, 75, 100, 125, 150, 175, 200, 250 or 300 %. The size is kept for every project in `%APPDATA%\ChopShop\ChopShop.settings`. The window corner still resizes freely between 50 and 300 %.

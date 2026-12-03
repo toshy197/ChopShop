@@ -47,6 +47,7 @@ Root::Root (ChopShopProcessor& p) : ctx (p)
 
     top.openLibrary = [this] { openLibrary (-1); };
     top.openGuide = [this] { openGuide(); };
+    top.openSettings = [this] { openSettings(); };
     orbs.openLibrary = [this] { openLibrary (-1); };
     orbs.selectLoop = [this] (int slot) { selectLoop (slot); };
     orbs.replaceLoop = [this] (int slot) { openLibrary (slot); };
@@ -116,6 +117,17 @@ void Root::openRndClear()
 void Root::openScales()
 {
     showOverlay (std::make_unique<ScalePanel> (ctx), { 888, 180, 376, 311 }, false);
+}
+
+void Root::openSettings()
+{
+    showOverlay (std::make_unique<SettingsPanel> (scale, setScale), { 16, 54, 360, 154 }, false);
+}
+
+void Root::togglePlay()
+{
+    ctx.setParam (ids::play, ctx.param (ids::play) > 0.5f ? 0.f : 1.f);
+    top.play.repaint();
 }
 
 void Root::selectLoop (int slot)
@@ -305,10 +317,70 @@ ChopShopEditor::ChopShopEditor (ChopShopProcessor& p) : AudioProcessorEditor (p)
     root = std::make_unique<ui::Root> (p);
     addAndMakeVisible (*root);
     setResizable (true, true);
-    setResizeLimits (ui::kWidth * 3 / 5, ui::kHeight * 3 / 5, ui::kWidth * 2, ui::kHeight * 2);
+    setResizeLimits (ui::kWidth / 2, ui::kHeight / 2, ui::kWidth * 3, ui::kHeight * 3);
     getConstrainer()->setFixedAspectRatio ((double) ui::kWidth / ui::kHeight);
-    setSize (ui::kWidth, ui::kHeight);
+    float s = 1.f;
+    if (rememberScale)
+    {
+        juce::PropertiesFile settings (settingsFile());
+        s = juce::jlimit (0.5f, 3.f, (float) settings.getDoubleValue ("scale", 1.0));
+    }
+    setSize (juce::roundToInt (ui::kWidth * s), juce::roundToInt (ui::kHeight * s));
+    root->scale = [this] { return scale(); };
+    root->setScale = [this] (float v) { setScale (v); };
+
+    // Space plays and stops from the plugin window. The editor takes the keyboard focus when clicked.
+    setWantsKeyboardFocus (true);
     startTimerHz (30);
+}
+
+juce::PropertiesFile::Options ChopShopEditor::settingsFile()
+{
+    juce::PropertiesFile::Options o;
+    o.applicationName = "ChopShop";
+    o.filenameSuffix = ".settings";
+    o.folderName = "ChopShop";
+    o.osxLibrarySubFolder = "Application Support";
+    return o;
+}
+
+void ChopShopEditor::setScale (float s)
+{
+    s = juce::jlimit (0.5f, 3.f, s);
+    setSize (juce::roundToInt (ui::kWidth * s), juce::roundToInt (ui::kHeight * s));
+    if (! rememberScale) return;
+    juce::PropertiesFile settings (settingsFile());
+    settings.setValue ("scale", (double) s);
+    settings.saveIfNeeded();
+}
+
+void ChopShopEditor::timerCallback()
+{
+    root->tick();
+    // The DAW took over: Play (and Space) stop asking for the internal transport, so stopping the
+    // DAW does not set the sequence running on its own.
+    auto& proc = root->ctx.proc;
+    if (proc.isHostPlaying() && root->ctx.param (ids::play) > 0.5f)
+        root->ctx.setParam (ids::play, 0.f);
+}
+
+// Space starts and stops the sequence while the DAW is stopped. While the DAW plays, the key is
+// left alone: JUCE passes keys nobody used on to the host window, so the DAW's own Space works.
+bool ChopShopEditor::keyPressed (const juce::KeyPress& k)
+{
+    if (k != juce::KeyPress::spaceKey || root->ctx.proc.isHostPlaying()) return false;
+    root->togglePlay();
+    return true;
+}
+
+// Windows sends Space as key-down, character and key-up; claiming the key-down and key-up as well
+// keeps the host from getting them too while the plugin handles Space.
+bool ChopShopEditor::keyStateChanged (bool isKeyDown)
+{
+    const bool spaceDown = juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey);
+    if (isKeyDown && spaceDown && ! root->ctx.proc.isHostPlaying()) { spaceHeld = true; return true; }
+    if (! isKeyDown && spaceHeld && ! spaceDown) { spaceHeld = false; return true; }
+    return false;
 }
 
 ChopShopEditor::~ChopShopEditor()

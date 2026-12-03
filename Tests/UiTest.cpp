@@ -118,6 +118,7 @@ int main (int argc, char** argv)
     const auto libDir = temp.getChildFile ("lib");
     makeLibrary (libDir);
 
+    ChopShopEditor::rememberScale = false;   // the size the user picked stays out of the tests
     {
         ChopShopProcessor proc (temp.getChildFile ("settings"));
         proc.setPlayConfigDetails (0, 2, kSr, 256);
@@ -133,6 +134,29 @@ int main (int argc, char** argv)
         CHECK (root.orbs.choose.isVisible(), "empty state offers a loop");
         snapshot (*editor, "01_empty");
 
+        {
+            // Space plays and stops while the DAW is stopped
+            const float was = root.ctx.param (ids::play);
+            CHECK (editor->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)) && root.ctx.param (ids::play) != was, "Space starts the sequence");
+            CHECK (editor->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)) && root.ctx.param (ids::play) == was, "Space again stops it");
+            CHECK (! editor->keyPressed (juce::KeyPress ('a')), "other keys are left to the host");
+
+            // the settings button: interface size in fixed steps
+            click (root.top.refresh_);
+            auto* settings = root.overlay != nullptr ? dynamic_cast<ui::SettingsPanel*> (root.overlay->content.get()) : nullptr;
+            CHECK (settings != nullptr && settings->sizes[2].isOn(), "the settings button opens Settings, at 100 %");
+            if (settings != nullptr)
+            {
+                snapshot (*editor, "01a_settings");
+                click (settings->sizes[0]);
+                CHECK (editor->getWidth() == 640 && editor->getHeight() == 380 && settings->sizes[0].isOn(), "interface at 50 %");
+                click (settings->sizes[8]);
+                CHECK (editor->getWidth() == 3840 && editor->getHeight() == 2280, "interface at 300 %");
+                click (settings->sizes[2]);
+                CHECK (editor->getWidth() == 1280, "and back to 100 %");
+            }
+            root.closeOverlay();
+        }
         click (root.orbs.choose);
         CHECK (root.overlay != nullptr, "library opens");
         snapshot (*editor, "02_library_no_folder");
@@ -383,10 +407,24 @@ int main (int argc, char** argv)
         click (root.sequence.gridSettings);
         CHECK (root.sequence.swing.isVisible() && root.sequence.unit.isVisible() && root.sequence.gridSettings.isOn(), "and shows them again");
 
-        click (root.sequence.twice);
-        CHECK (view.pattern.bars == 2, "x2 doubles the length");
-        click (root.sequence.half);
-        CHECK (view.pattern.bars == 1, "/2 halves it");
+        {
+            // x2 / /2 change the speed, as in the original; the bar count has its own box
+            const auto before = view.pattern.cells;
+            const int total = view.pattern.totalSteps();
+            click (root.sequence.twice);
+            CHECK (view.pattern.bars == 2 && view.pattern.totalSteps() == 2 * total && view.pattern.cells.size() == before.size()
+                       && view.pattern.cells.back().length == 2 * before.back().length,
+                   "x2: half speed, everything twice as long");
+            CHECK (root.sequence.twice.getTooltip().startsWith ("Half speed"), "x2 says what it does");
+            click (root.sequence.half);
+            CHECK (view.pattern.bars == 1 && view.pattern.cells.size() == before.size() && view.pattern.cells.back().start == before.back().start,
+                   "/2: double speed brings it back");
+            auto& barsBox = root.sequence.bars;
+            barsBox.mouseWheelMove (mouse (barsBox, { 10.f, 10.f }, { 10.f, 10.f }, {}), juce::MouseWheelDetails { 0.f, 1.f, false, false, false });
+            CHECK (view.pattern.bars == 2 && view.pattern.cells.size() == 2 * before.size(), "the bars box: more bars repeat the pattern");
+            click (root.undo);
+            CHECK (view.pattern.bars == 1, "and undo");
+        }
 
         auto& seq = root.sequence;
         {
@@ -637,9 +675,10 @@ int main (int argc, char** argv)
         click (panel.drum);
         CHECK (! view.loops[0].drum, "and off");
         click (panel.wave);
-        CHECK (! ui::LoopWave::showSlices && panel.wave.getTooltip() == "Show the slices", "click the loop's waveform: slices hidden");
+        CHECK (panel.collapsed && panel.getHeight() == 226 && panel.wave.getTooltip() == "Show the slice settings",
+               "click the loop's waveform: the slice settings fold away");
         click (panel.wave);
-        CHECK (ui::LoopWave::showSlices, "and shown again");
+        CHECK (! panel.collapsed && panel.apply.isVisible(), "and open again");
         click (panel.fold);
         CHECK (panel.collapsed && panel.getHeight() == 226 && ! panel.apply.isVisible(), "slice settings fold away");
         click (panel.fold);

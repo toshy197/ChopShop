@@ -968,6 +968,74 @@ void setBars (Project& pr, int bars)
     sanitize (p);
 }
 
+static int finerGrid (int division)
+{
+    switch (division) { case 4: return 8; case 8: return 16; case 16: return 32; case 12: return 24; default: return 0; }
+}
+
+static bool halves (const Pattern& p)
+{
+    if (p.totalSteps() % 2 != 0) return false;
+    for (auto& c : p.cells)
+        if (c.start % 2 != 0 || c.length % 2 != 0) return false;
+    return true;
+}
+
+SpeedBlock speedBlock (const Pattern& p, bool faster)
+{
+    if (faster) return halves (p) || finerGrid (p.division) != 0 ? SpeedBlock::none : SpeedBlock::tooShort;
+    return p.bars * 2 <= 8 ? SpeedBlock::none : SpeedBlock::tooLong;
+}
+
+void changeSpeed (Project& pr, bool faster)
+{
+    auto& p = pr.pattern;
+    if (speedBlock (p, faster) != SpeedBlock::none) return;
+
+    if (! faster)
+    {
+        // every step twice as long: positions double, and so does the length
+        for (auto& c : p.cells)
+        {
+            c.start *= 2;
+            c.length *= 2;
+            c.offset *= 2.f;
+            c.skip *= 2.f;      // a cut part starts twice as far into its slice
+        }
+        p.bars *= 2;
+    }
+    else
+    {
+        // in half the time: half the steps, or the same steps on a grid twice as fine
+        if (halves (p))
+            for (auto& c : p.cells)
+            {
+                c.start /= 2;
+                c.length /= 2;
+                c.offset *= 0.5f;
+            }
+        else
+            p.division = finerGrid (p.division);
+        for (auto& c : p.cells) c.skip *= 0.5f;
+
+        // the pattern now fills the first half: fewer bars, or played twice in one bar
+        if (p.bars > 1)
+            p.bars /= 2;
+        else
+        {
+            const int half = p.totalSteps() / 2;
+            const auto first = p.cells;
+            for (auto c : first)
+            {
+                c.start += half;
+                if ((int) p.cells.size() < kMaxCells) p.cells.push_back (c);
+            }
+        }
+    }
+    p.preset = -1;
+    sanitize (p);
+}
+
 // A bar has to be a whole number of grid steps, or the loop drifts against the host.
 static bool barFits (const Pattern& p, int division)
 {

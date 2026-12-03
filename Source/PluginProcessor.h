@@ -69,6 +69,7 @@ public:
 
     double currentBpm() const noexcept    { return bpmNow.load(); }
     bool isRunning() const noexcept       { return running.load(); }
+    bool isHostPlaying() const noexcept   { return hostRunning.load(); }   // the DAW's transport runs
 
     cs::SharedProject shared;
     cs::Engine engine;
@@ -89,7 +90,7 @@ private:
     double sampleRate = 44100.0;
     double internalPpq = 0.0;
     std::atomic<double> bpmNow { 120.0 };
-    std::atomic<bool> running { false };
+    std::atomic<bool> running { false }, hostRunning { false };
     bool prepared = false;
 
     juce::SpinLock previewLock;           // guards the three below

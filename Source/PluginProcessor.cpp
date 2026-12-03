@@ -130,6 +130,7 @@ void ChopShopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mi
 
     bpmNow.store (t.bpm);
     running.store (t.playing);
+    hostRunning.store (hostDriven);
     worker.setTempo (t.bpm);
     if (isNonRealtime())
         worker.update (t.bpm);   // an offline bounce must not race the worker thread

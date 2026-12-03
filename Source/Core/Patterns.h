@@ -97,6 +97,12 @@ void toggleLock (Project&, int step);                        // on empty space: 
 
 // sequence shape
 void setBars (Project&, int bars);                           // grows by tiling, shrinks by clipping
+// Double speed (faster) or half speed for the whole sequence. Faster halves every cell, on a finer
+// grid if a cell has an odd length, and drops to half the bars (one bar: plays twice). Slower doubles
+// every cell and the bars.
+enum class SpeedBlock { none, tooShort, tooLong };
+SpeedBlock speedBlock (const Pattern&, bool faster);   // none: allowed
+void changeSpeed (Project&, bool faster);
 void changeDivision (Project&, int division);                // 4, 8, 12, 16, 24, 32; refused if a bar would not be whole steps
 void setTimeSignature (Project&, int beats, int unit);       // unit 1..16; refines the grid if it must
 void shiftGrid (Project&, int steps);                        // rotate the sequence

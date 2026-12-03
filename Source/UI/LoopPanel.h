@@ -22,14 +22,14 @@ struct ModeTile : Btn
     }
 };
 
-// The loop's waveform in the loop settings' header, with its slices as gaps. Click hides or shows them.
+// The loop's waveform in the loop settings' header, with its slices as gaps. A click folds the slice
+// settings away or opens them, as in the original.
 struct LoopWave : juce::Component, juce::SettableTooltipClient
 {
     Context& ctx;
-    static inline bool showSlices = true;
+    std::function<void()> onClick;
 
-    explicit LoopWave (Context& c) : ctx (c) { showTip(); }
-    void showTip() { setTooltip (showSlices ? "Hide the slices" : "Show the slices"); }
+    explicit LoopWave (Context& c) : ctx (c) {}
 
     void paint (juce::Graphics& g) override
     {
@@ -40,7 +40,7 @@ struct LoopWave : juce::Component, juce::SettableTooltipClient
         const int len = l.source->length();
         g.setColour (col::tag);
         drawWave (g, *l.source, 0, len, r);
-        if (! showSlices || len <= 0) return;
+        if (len <= 0) return;
         g.setColour (col::panel);
         for (int s : l.starts)
             if (s > 0)
@@ -48,10 +48,7 @@ struct LoopWave : juce::Component, juce::SettableTooltipClient
     }
     void mouseUp (const juce::MouseEvent& e) override
     {
-        if (! getLocalBounds().contains (e.getPosition())) return;
-        showSlices = ! showSlices;
-        showTip();
-        repaint();
+        if (getLocalBounds().contains (e.getPosition()) && onClick) onClick();
     }
 };
 
@@ -123,6 +120,8 @@ struct LoopPanel : juce::Component
         apply.isOn = [] { return true; };
         apply.onClick = [this] { ctx.proc.shared.reslice (ctx.selectedLoop, pending); ctx.sync(); };
         fold.onClick = [this] { setCollapsed (! collapsed); };
+        wave.onClick = [this] { setCollapsed (! collapsed); };
+        wave.setTooltip ("Hide the slice settings");
 
         keyRoot.onClick = [this] { chooseRootMenu(); };
         keyScale.onClick = [this] { chooseScaleMenu(); };
@@ -239,6 +238,7 @@ struct LoopPanel : juce::Component
         collapsed = c;
         fold.glyph = c ? &icons::chevronDown : &icons::chevronUp;
         fold.setTooltip (c ? "Show the slice settings" : "Fold the slice settings away");
+        wave.setTooltip (c ? "Show the slice settings" : "Hide the slice settings");
         if (layoutChanged) layoutChanged();
         resized();
         repaint();

@@ -29,7 +29,8 @@ No third-party samples are included. Everything you hear comes from your own fil
 - Double-click inside a cell to cut it on the nearest grid line. The second part keeps the slice and plays on from where the first part stops, so a cut alone does not change the sound. Each part can then be shuffled, pitched, gated or moved on its own. The loop's slices are not touched.
 - Each cell shows the audio it really plays: from its place in the slice, for as long as the cell lasts. When the slice is shorter than the cell, the rest of the cell stays empty.
 - The selected cell has a <> tab at the top. Drag it to slide the audio under the cell (it can reach into the slices before and after), Alt-drag to slide every cell together, Ctrl-drag to move the slice to another cell. Double-click it to put the audio back.
-- Length 1–8 bars, grid 1/4, 1/8, 1/8T, 1/16, 1/16T or 1/32, time signature 1–16 / 1, 2, 4, 8 or 16, swing, and *Lock len*.
+- Length 1–8 bars (the bars box: more bars repeat the pattern), grid 1/4, 1/8, 1/8T, 1/16, 1/16T or 1/32, time signature 1–16 / 1, 2, 4, 8 or 16, swing, and *Lock len*.
+- ÷2 plays the whole sequence at double speed, ×2 at half speed. ÷2 makes the grid finer when a cell has an odd length.
 - The shift arrows have two modes. *Grid* moves the whole sequence one step. *Slice* keeps the rhythm and moves the sounds one cell along.
 - Each cell has a slice, gate, repeats (1–8), fade in and out with curves, gain, pitch, and sends to bus 1 and bus 2.
 - *Randomize* picks a new pattern. *Slices* gives new slices but keeps the rhythm and its repetition structure. *Samples* swaps in other loops from the library. Locked cells survive all three.
@@ -90,7 +91,9 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 **Getting audio out**
 - *Drag Audio to DAW* renders the sequence with effects to a 24-bit WAV, plus a 2 s tail. Right-click it to choose 1, 2, 4 or 8 passes.
 - The plugin state saves the loops inside the DAW project as 24-bit FLAC, along with everything else.
-- Undo / redo, 60 steps. The interface scales from 60 % to 200 %.
+- Undo / redo, 60 steps.
+- *Settings* (the button beside Drag Audio): interface size 50–300 %, kept for every project. The window corner also resizes it.
+- Space starts and stops the sequence while the DAW is stopped. While the DAW plays, Space is left to the DAW.
 
 ## Gestures that are not visible on screen
 
@@ -104,7 +107,8 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 | Sequence | right-click | lock or unlock a cell (also an empty gap) |
 | Sequence | drag a cell onto another / into a gap | swap their contents / move it there |
 | Sequence | drag the <> tab (Alt: every cell, Ctrl: move the slice) | slide the audio inside the cell |
-| Loop settings | click the waveform at the top | hide or show its slices |
+| Loop settings | click the waveform at the top | fold the slice settings away or open them |
+| Plugin window | Space | play / stop while the DAW is stopped |
 | Sequence | click a cell | hear it with its own pitch, gain and bus sends |
 | Sequence | Delete (or Backspace) | remove the selected cell and select the next one |
 | Sequence | wheel / Shift + wheel / drag the bar under the lane | zoom around the pointer / scroll / move the view |

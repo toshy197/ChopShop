@@ -1206,7 +1206,7 @@ struct SequenceView : juce::Component
     Context& ctx;
     Btn choose, previous, next, random, gridLeft, gridRight, shiftMode { "Grid", {} },
         half, twice, lock, gridSettings, rndClear { "Rnd / Clear", {} };
-    Drag swing, division, beats, unit;
+    Drag swing, division, beats, unit, bars;
     CellGrid grid;
     CellBar bar;
     bool fadeIn = true, fadeOut = true;
@@ -1253,10 +1253,23 @@ struct SequenceView : juce::Component
         gridRight.onClick = [this] { shift (1); };
         shiftMode.onClick = [this] { shiftBySlice = ! shiftBySlice; showShiftMode(); };
         showShiftMode();
-        half.isEnabledNow = [this] { return ctx.view.pattern.bars > 1; };
-        twice.isEnabledNow = [this] { return ctx.view.pattern.bars < 8; };
-        half.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::setBars (p, p.pattern.bars / 2); }); };
-        twice.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::setBars (p, p.pattern.bars * 2); }); };
+        // as the original: double speed and half speed of the whole sequence
+        half.isEnabledNow = [this] { return pat::speedBlock (ctx.view.pattern, true) == pat::SpeedBlock::none; };
+        twice.isEnabledNow = [this] { return pat::speedBlock (ctx.view.pattern, false) == pat::SpeedBlock::none; };
+        half.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::changeSpeed (p, true); }); };
+        twice.onClick = [this] { ctx.edit ([] (cs::Project& p) { pat::changeSpeed (p, false); }); };
+        // the number of bars: more bars repeat the pattern, fewer cut it off
+        bars.def = 0.f;
+        bars.steps = 7;
+        bars.pixels = 90.f;
+        bars.get = [this] { return (float) (ctx.view.pattern.bars - 1) / 7.f; };
+        bars.show = [] (float v) { const int b = 1 + juce::roundToInt (v * 7.f); return juce::String (b) + (b == 1 ? " bar" : " bars"); };
+        bars.set = [this] (float v, const juce::ModifierKeys&)
+        {
+            const int b = 1 + juce::roundToInt (v * 7.f);
+            if (b != ctx.view.pattern.bars) ctx.edit ([b] (cs::Project& p) { pat::setBars (p, b); });
+        };
+        bars.setTooltip ("Length in bars: more bars repeat the pattern, fewer cut it off. Drag or use the wheel");
         showBarTips();
         lock.isOn = [this] { return ctx.view.pattern.lengthLocked; };
         lock.onClick = [this] { ctx.edit ([] (cs::Project& p) { p.pattern.lengthLocked = ! p.pattern.lengthLocked; }); };
@@ -1315,7 +1328,7 @@ struct SequenceView : juce::Component
         unit.setTooltip ("Time signature: the note value of a beat");
 
         for (auto* comp : std::initializer_list<juce::Component*> { &choose, &previous, &next, &random, &swing, &gridLeft, &shiftMode, &gridRight,
-                 &half, &twice, &division, &beats, &unit, &lock, &gridSettings, &rndClear, &grid })
+                 &half, &twice, &bars, &division, &beats, &unit, &lock, &gridSettings, &rndClear, &grid })
             addAndMakeVisible (comp);
         addChildComponent (bar);
     }
@@ -1339,9 +1352,13 @@ struct SequenceView : juce::Component
     // the bar buttons say why they cannot be used
     void showBarTips()
     {
-        const int bars = ctx.view.pattern.bars;
-        half.setTooltip (bars > 1 ? "Half as many bars: the first half stays" : "Half as many bars: the pattern is one bar already");
-        twice.setTooltip (bars < 8 ? "Twice as many bars: the pattern plays twice" : "Twice as many bars: eight bars is the most");
+        const auto& p = ctx.view.pattern;
+        half.setTooltip (pat::speedBlock (p, true) == pat::SpeedBlock::none
+                             ? (p.bars > 1 ? "Double speed: everything twice as fast, in half the bars"
+                                           : "Double speed: everything twice as fast, played twice in the bar")
+                             : "Double speed: a cell would be shorter than a 1/32 step");
+        twice.setTooltip (pat::speedBlock (p, false) == pat::SpeedBlock::none ? "Half speed: twice as long"
+                                                                              : "Half speed: the pattern would be longer than 8 bars");
     }
 
     void applyPreset (int delta)
@@ -1395,8 +1412,7 @@ struct SequenceView : juce::Component
         if (showGrid)
         {
             drawLabel (g, "Swing", { 486, 12, 44, 28 }, col::dim, 10.f, juce::Justification::centredRight);
-            drawLabel (g, juce::String (ctx.view.pattern.bars) + (ctx.view.pattern.bars == 1 ? " bar" : " bars"),
-                       { 784, 12, 50, 28 }, col::dim, 10.f);
+
             drawLabel (g, "/", { 930, 12, 16, 28 }, col::dim, 11.f, juce::Justification::centred);
         }
 
@@ -1448,13 +1464,14 @@ struct SequenceView : juce::Component
         gridRight.setBounds (673, y, 28, h);
         half.setBounds (714, y, 31, h);
         twice.setBounds (745, y, 31, h);
+        bars.setBounds (782, y, 50, h);   // where the design writes the bar count
         division.setBounds (837, y, 50, h);
         beats.setBounds (900, y, 30, h);
         unit.setBounds (946, y, 30, h);
         lock.setBounds (986, y, 30, h);
         gridSettings.setBounds (1020, y, 30, h);
         rndClear.setBounds (1061, y, 203, h);
-        for (auto* comp : std::initializer_list<juce::Component*> { &swing, &gridLeft, &shiftMode, &gridRight, &half, &twice, &division, &beats, &unit, &lock })
+        for (auto* comp : std::initializer_list<juce::Component*> { &swing, &gridLeft, &shiftMode, &gridRight, &half, &twice, &bars, &division, &beats, &unit, &lock })
             comp->setVisible (showGrid);
 
         grid.setBounds (16, 52, getWidth() - 32, 86);

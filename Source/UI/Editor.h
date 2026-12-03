@@ -125,6 +125,8 @@ struct Root : juce::Component, juce::DragAndDropContainer, juce::FileDragAndDrop
     std::array<TabBtn, 3> tabs;
     Btn undo { "Undo", {} }, redo { "Redo", {} }, clear { "Clear All", {} }, foldStrip;
     std::unique_ptr<Overlay> overlay;
+    std::function<float()> scale;           // the interface size, set by the editor
+    std::function<void (float)> setScale;
 
     int panelTop() const { return ctx.selectedLoop < 0 ? kPanelTop : kTallPanelTop; }
 
@@ -138,6 +140,8 @@ struct Root : juce::Component, juce::DragAndDropContainer, juce::FileDragAndDrop
     void openPresets();
     void openRndClear();
     void openScales();
+    void openSettings();
+    void togglePlay();                // the Play button, or Space
     void selectLoop (int slot);
     void setTab (Tab);
     void refresh();
@@ -156,12 +160,21 @@ public:
     ~ChopShopEditor() override;
 
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool isKeyDown) override;
+
+    // The interface size, 0.5 to 3, kept in a settings file for every project. Tests turn it off.
+    float scale() const { return (float) getWidth() / (float) ui::kWidth; }
+    void setScale (float s);
+    static inline bool rememberScale = true;
 
     ui::LookAndFeel look;
     std::unique_ptr<ui::Root> root;
 
 private:
-    void timerCallback() override { root->tick(); }
+    void timerCallback() override;
+    static juce::PropertiesFile::Options settingsFile();
+    bool spaceHeld = false;
     juce::TooltipWindow tooltips { this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopShopEditor)

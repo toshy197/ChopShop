@@ -292,6 +292,29 @@ static void testCellOps()
     sp.edit ([&] (Project& pr) { pr.pattern.cells[1].slide = 0.5f; pat::shuffleCell (pr, 1, rng); });
     CHECK (p.cells[1].slide == 0.f, "a new slice plays from its own place");
 
+    // /2 and x2: double and half speed, as in the original
+    reset();
+    sp.edit ([] (Project& pr) { pat::changeSpeed (pr, true); });
+    CHECK (p.bars == 1 && p.division == 16 && p.cells.size() == 8 && p.cells[1].start == 2 && p.cells[1].length == 2
+               && p.cells[4].start == 8 && p.cells[4].pid == p.cells[0].pid && wellFormed (sp.project),
+           "double speed: half as long, played twice in one bar");
+    sp.edit ([] (Project& pr) { pat::changeSpeed (pr, false); });
+    CHECK (p.bars == 2 && p.cells.size() == 8 && p.cells[1].start == 4 && p.cells[1].length == 4 && wellFormed (sp.project),
+           "half speed: twice as long, twice the bars");
+    sp.edit ([] (Project& pr) { pat::changeSpeed (pr, true); });
+    CHECK (p.bars == 1 && p.cells.size() == 8 && p.cells[1].length == 2, "double speed from two bars: one bar");
+    reset();
+    sp.edit ([] (Project& pr) { pat::resizeCell (pr, 0, 0, 3); pr.pattern.cells[1].skip = 1.f; });
+    sp.edit ([] (Project& pr) { pat::changeSpeed (pr, true); });
+    CHECK (p.division == 32 && p.cells[0].length == 3 && p.cells[1].start == 4 && p.cells[1].skip == 0.5f && p.totalSteps() == 32
+               && p.cells.size() == 8 && p.cells[4].start == 16,
+           "double speed with an odd length: a grid twice as fine");
+    sp.edit ([] (Project& pr) { pat::changeSpeed (pr, true); });
+    CHECK (pat::speedBlock (p, true) == pat::SpeedBlock::tooShort && p.division == 32 && p.cells[0].length == 3,
+           "double speed is refused when a cell would be shorter than a 1/32");
+    sp.edit ([&] (Project& pr) { pr.pattern.cells.clear(); pat::changeDivision (pr, 16); pat::applyPreset (pr, 0, rng); pat::setBars (pr, 8); });
+    CHECK (pat::speedBlock (p, false) == pat::SpeedBlock::tooLong, "half speed is refused past 8 bars");
+
     reset();
     sp.edit ([] (Project& pr) { pat::setBars (pr, 2); });
     CHECK (p.cells.size() == 8 && p.totalSteps() == 32 && p.cells[4].pid == p.cells[0].pid, "two bars tiles");
