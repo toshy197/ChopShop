@@ -93,7 +93,7 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 - *Drag Audio to DAW* renders the sequence with effects to a 32-bit float WAV, plus a 2 s tail, so a mix above 0 dBFS is not clipped. Right-click it to choose 1, 2, 4 or 8 passes. It starts at the pass the DAW's play head is on (or where *Play* is), so Chance, Nudge, Rnd Pitch, Glitch and Grains choose what played there.
 - The plugin state saves the loops inside the DAW project as 24-bit FLAC, along with everything else. Loops louder than 0 dBFS keep their level.
 - Undo / redo, 60 steps. One press of *Samples* is one step.
-- *Settings* (the button beside Drag Audio): interface size 50–300 % and the colour theme (the default and ten more, two of them light), both kept for every project. The window corner also resizes the interface.
+- *Settings* (the button beside Drag Audio): interface size 50–300 % and the colour theme (the default and fourteen more, four of them light; three draw a still halftone dot pattern behind the circles), both kept for every project. The version is shown at the bottom. The window corner also resizes the interface.
 - Space starts and stops the sequence while the DAW is stopped. While the DAW plays, Space is left to the DAW.
 
 ## Gestures that are not visible on screen

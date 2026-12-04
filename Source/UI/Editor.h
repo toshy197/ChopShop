@@ -19,6 +19,7 @@ struct Backdrop : juce::Component
 {
     std::vector<juce::Point<float>> stars;
     int panelTop = kPanelTop;
+    int halftoneBuilds = 0;   // how often the halftone field was drawn afresh (the test reads it)
 
     Backdrop()
     {
@@ -29,6 +30,18 @@ struct Backdrop : juce::Component
         setInterceptsMouseClicks (false, false);
     }
     void paint (juce::Graphics&) override;
+
+    // A theme's halftone field over `area` (logical pixels): dots on a square grid, sized by a few soft
+    // blobs placed by a hash of the theme's name, fading out at the area's top and bottom.
+    static void paintHalftone (juce::Graphics&, const Theme&, juce::Rectangle<float> area);
+
+private:
+    // The field as last drawn, at the window's physical pixel scale; drawn again only when the
+    // theme, the lower panel's top or the scale changes, so a repaint while playing only copies it.
+    juce::Image halftone;
+    juce::String halftoneTheme;
+    int halftoneTop = -1;
+    float halftoneScale = 0.f;
 };
 
 // The left column of the stage: the loop under the pointer (or the first one), how to use the
@@ -56,29 +69,35 @@ struct LoopInfo : juce::Component
     void paint (juce::Graphics& g) override;
 };
 
-// "Add a sample": a 72 px circle left of the circles while fewer than four loops are loaded.
+// "Add a sample": a 72 px circle with a "+" left of the circles while fewer than four loops are
+// loaded, its label under the circle (inside it, the label ran past the edge).
 struct AddSample : juce::Component, juce::SettableTooltipClient
 {
+    static constexpr int kCircle = 72;
+    static juce::Rectangle<int> labelArea() { return { 0, kCircle + 6, kCircle, 13 }; }
+    static constexpr int kFullHeight = kCircle + 6 + 13;   // circle, gap, label
     std::function<void()> onClick;
 
     AddSample() { setTooltip ("Load another loop, up to four: from the Sound Lib, or drop a file outside the circles"); }
 
     void paint (juce::Graphics& g) override
     {
-        const auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (isMouseOver() ? col::panel.brighter (0.12f) : col::panel);
+        const bool over = isMouseOver();
+        const auto r = juce::Rectangle<float> ((float) kCircle, (float) kCircle).reduced (0.5f);
+        g.setColour (over ? col::panel.brighter (0.12f) : col::panel);
         g.fillEllipse (r);
-        g.setColour (isMouseOver() ? col::line.brighter (0.3f) : col::line);
+        g.setColour (over ? col::line.brighter (0.3f) : col::line);
         g.drawEllipse (r, 1.f);
-        const float cx = r.getCentreX(), cy = 26.f;   // the plus, 12 px across
+        const auto c = r.getCentre();   // the plus, 16 px across
         g.setColour (col::accent);
-        g.fillRoundedRectangle (cx - 6.f, cy - 1.f, 12.f, 2.f, 1.f);
-        g.fillRoundedRectangle (cx - 1.f, cy - 6.f, 2.f, 12.f, 1.f);
-        drawLabel (g, "Add a sample", { 0, 46, getWidth(), 12 }, col::soft, 9.f, juce::Justification::centred);
+        g.fillRoundedRectangle (c.x - 8.f, c.y - 1.f, 16.f, 2.f, 1.f);
+        g.fillRoundedRectangle (c.x - 1.f, c.y - 8.f, 2.f, 16.f, 1.f);
+        drawLabel (g, "Add a sample", labelArea(), over ? col::text : col::soft, 9.5f, juce::Justification::centred);
     }
     bool hitTest (int x, int y) override
     {
-        return getLocalBounds().toFloat().getCentre().getDistanceFrom ({ (float) x, (float) y }) <= (float) getWidth() * 0.5f;
+        const float half = (float) kCircle * 0.5f;
+        return juce::Point<float> (half, half).getDistanceFrom ({ (float) x, (float) y }) <= half || labelArea().contains (x, y);
     }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override  { repaint(); }

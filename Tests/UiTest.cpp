@@ -73,6 +73,31 @@ static double contrast (juce::Colour a, juce::Colour b)
     return (std::max (x, y) + 0.05) / (std::min (x, y) + 0.05);
 }
 
+// the backdrop alone, at `scale` times its logical size
+static juce::Image paintBackdrop (ui::Backdrop& back, float scale = 1.f)
+{
+    juce::Image image (juce::Image::RGB, juce::roundToInt ((float) back.getWidth() * scale),
+                       juce::roundToInt ((float) back.getHeight() * scale), true, juce::SoftwareImageType());
+    juce::Graphics g (image);
+    g.addTransform (juce::AffineTransform::scale (scale));
+    back.paintEntireComponent (g, false);
+    return image;
+}
+
+// the share of pixels in `area` more than 8 levels away from `c` in some channel
+static double offShare (const juce::Image& image, juce::Rectangle<int> area, juce::Colour c)
+{
+    int off = 0;
+    for (int y = area.getY(); y < area.getBottom(); ++y)
+        for (int x = area.getX(); x < area.getRight(); ++x)
+        {
+            const auto p = image.getPixelAt (x, y);
+            off += (std::abs (p.getRed() - c.getRed()) > 8 || std::abs (p.getGreen() - c.getGreen()) > 8
+                    || std::abs (p.getBlue() - c.getBlue()) > 8) ? 1 : 0;
+        }
+    return (double) off / (double) juce::jmax (1, area.getWidth() * area.getHeight());
+}
+
 static void makeLibrary (const File& root)
 {
     auto write = [&] (const char* path, std::shared_ptr<Sample> s)
@@ -167,6 +192,9 @@ int main (int argc, char** argv)
             click (root.top.refresh_);
             auto* settings = root.overlay != nullptr ? dynamic_cast<ui::SettingsPanel*> (root.overlay->content.get()) : nullptr;
             CHECK (settings != nullptr && settings->sizes[2].isOn(), "the settings button opens Settings, at 100 %");
+            CHECK (juce::String (CHOPSHOP_VERSION).matchesWildcard ("*.*.*", true)
+                       && ui::versionText() == "ChopShop " + juce::String (CHOPSHOP_VERSION),
+                   "Settings names the version");
             if (settings != nullptr)
             {
                 snapshot (*editor, "01a_settings");
@@ -182,6 +210,18 @@ int main (int argc, char** argv)
                        "Settings lists the themes, the default chosen");
                 CHECK (settings->getHeight() == ui::SettingsPanel::preferredHeight() && settings->getBottom() < ui::kHeight,
                        "the theme list fits in the panel and the window");
+                {
+                    // old themes keep their place; the 1.6 ones follow
+                    const char* names[] { "Default", "Akane", "Koke", "Ruri", "Kyoto dusk", "Moss light", "Aurora field", "Low tide",
+                                          "Fuji morning", "Plum ember", "Shrine gate", "Riso halftone", "Halftone cyan", "Night halftone", "Leaf blur" };
+                    bool same = ui::themes().size() == std::size (names);
+                    for (size_t i = 0; same && i < std::size (names); ++i) same = ui::themes()[i].name == names[i];
+                    CHECK (same, "fifteen themes, the four 1.6 ones after Shrine gate");
+                    int dotted = 0;
+                    for (const auto& t : ui::themes()) dotted += (! t.dots.empty() && t.dotAlpha > 0.f) ? 1 : 0;
+                    CHECK (dotted == 3 && ui::themes()[11].dots.size() >= 2 && ui::themes()[14].dots.empty(),
+                           "the three halftone themes draw dots; the others stars");
+                }
                 const auto defaultSpace = ui::col::space;
                 click (*settings->themeChips[1]);
                 const auto shot = editor->createComponentSnapshot (editor->getLocalBounds());
@@ -221,6 +261,20 @@ int main (int argc, char** argv)
         CHECK (root.addSample.isVisible() && root.info.slot() == 0
                    && root.addSample.getRight() + 43 == juce::roundToInt (root.orbs.orbBounds (0).getX()) + root.orbs.getX(),
                "the loop column shows the loop; Add a sample sits left of the circle");
+        {
+            const auto label = ui::AddSample::labelArea();
+            CHECK (label.getY() >= ui::AddSample::kCircle
+                       && juce::GlyphArrangement::getStringWidth (ui::pt (9.5f), "Add a sample") <= (float) label.getWidth()
+                       && root.addSample.getHeight() >= label.getBottom(),
+                   "Add a sample: the label sits under the circle and fits");
+            CHECK (root.addSample.getY() + ui::AddSample::kCircle / 2
+                       == juce::roundToInt (root.orbs.orbBounds (0).getCentreY() + (float) root.orbs.getY()) + 6,
+                   "the circle keeps its place");
+            click (root.addSample, label.getCentre().toFloat());
+            CHECK (dynamic_cast<ui::LibraryPanel*> (root.overlay != nullptr ? root.overlay->content.get() : nullptr) != nullptr,
+                   "a click on the label opens the library too");
+            root.closeOverlay();
+        }
         click (root.addSample);
         CHECK (dynamic_cast<ui::LibraryPanel*> (root.overlay != nullptr ? root.overlay->content.get() : nullptr) != nullptr,
                "+ Add loop opens the library");
@@ -1003,8 +1057,45 @@ int main (int argc, char** argv)
                 CHECK (ratios[0] >= 7.0 && ratios[1] >= 4.5 && ratios[2] >= 3.5 && ratios[3] >= 3.0 && ratios[4] >= 3.0
                            && std::min ({ ratios[5], ratios[6], ratios[7] }) >= 1.8,
                        ("theme " + theme.name + ": text, labels, accent and slices stand out").toRawUTF8());
+
+                // the backdrop: dots on the halftone themes, stars on the others; the stage's text readable over them
+                const bool dotted = ! c.dots.empty();
+                if (dotted)
+                {
+                    double worstText = 99.0, worstDim = 99.0;
+                    for (auto d : c.dots)
+                    {
+                        const auto under = c.space.interpolatedWith (d, c.dotAlpha);
+                        worstText = std::min (worstText, contrast (c.text, under));
+                        worstDim = std::min (worstDim, contrast (c.dim, under));
+                    }
+                    std::printf ("      over the dots: text %.1f  dim %.1f\n", worstText, worstDim);
+                    CHECK (worstText >= 4.5 && worstDim >= 3.0, ("theme " + theme.name + ": text stays readable over the dots").toRawUTF8());
+                }
+                auto& back = root.backdrop;
+                const juce::Rectangle<int> stage (260, 120, 1000, 380);
+                root.selectLoop (-1);
+                const auto plain = paintBackdrop (back);
+                const double share = offShare (plain, stage, c.space);
+                CHECK (dotted ? share >= 0.02 : share < 0.005, ("theme " + theme.name + ": dots on the stage only when the theme has them").toRawUTF8());
+                CHECK (plain.getPixelAt (5, ui::kPanelTop + 5) == c.lower, ("theme " + theme.name + ": no dots on the lower panel").toRawUTF8());
+                root.selectLoop (0);
+                CHECK (back.panelTop == ui::kTallPanelTop && paintBackdrop (back).getPixelAt (5, ui::kTallPanelTop + 5) == c.lower,
+                       ("theme " + theme.name + ": none either with the loop settings open").toRawUTF8());
+                root.selectLoop (-1);
+                const int b0 = back.halftoneBuilds;
+                paintBackdrop (back, 2.f);
+                const int b1 = back.halftoneBuilds;
+                paintBackdrop (back, 2.f);
+                const int b2 = back.halftoneBuilds;
+                paintBackdrop (back, 1.f);
+                const int b3 = back.halftoneBuilds;
+                CHECK (dotted ? (b1 == b0 + 1 && b2 == b1 && b3 == b2 + 1) : b3 == b0,
+                       ("theme " + theme.name + ": the dot field is drawn again only for a new size").toRawUTF8());
             }
             editor->setTheme ("Default");
+            CHECK (offShare (paintBackdrop (root.backdrop), { 260, 120, 1000, 380 }, ui::col::space) < 0.005,
+                   "back to the default: stars, no dots left over");
         }
     }
 

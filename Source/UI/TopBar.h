@@ -98,8 +98,8 @@ struct SettingsPanel : Popover
     std::function<juce::String()> theme;
     std::function<void (const juce::String&)> chooseTheme;
 
-    // the panel's height for every theme in two columns
-    static int preferredHeight() { return kThemesTop + 34 * (((int) themes().size() + 1) / 2) + 10; }
+    // the panel's height for every theme in two columns, and the version line under them
+    static int preferredHeight() { return kThemesTop + 34 * (((int) themes().size() + 1) / 2) + 10 + 24; }
 
     SettingsPanel (std::function<float()> current, std::function<void (float)> apply,
                    std::function<juce::String()> currentTheme, std::function<void (const juce::String&)> applyTheme)
@@ -136,6 +136,9 @@ struct SettingsPanel : Popover
         g.setColour (col::divider);
         g.fillRect (16, 140, getWidth() - 32, 1);
         drawLabel (g, "Theme", { 16, 148, 200, 16 }, col::dim, 10.f);
+        g.setColour (col::divider);
+        g.fillRect (16, getHeight() - 34, getWidth() - 32, 1);
+        drawLabel (g, versionText(), { 16, getHeight() - 26, 200, 14 }, col::dim, 9.5f);
     }
     void resized() override
     {

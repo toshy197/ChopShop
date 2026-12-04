@@ -36,7 +36,7 @@ third_party/               Signalsmith Stretch and Signalsmith Linear (MIT)
 |---|---|
 | `Theme.h` | Themes (`Theme`, `makeTheme`, `themes()`, `setTheme`) and the active one's colours (`col::`, references into `activeTheme`; widgets keep pointers to `col::` colours, never copies, so a switch shows on the next repaint), fonts (`pt`), `drawIcon`, `Btn`, `Drag` (the wheel moves one step for whole-number values), the shared `Context` |
 | `Icons.h` | Names for the SVG files in `Resources/icons` and their loader |
-| `Editor` | `Root`, `Backdrop` (stars and panels) |
+| `Editor` | `Root`, `Backdrop` (stars, or a theme's halftone field drawn once into a cached picture at the window's pixel scale; panels) |
 | `TopBar` | Top bar, including MIDI only |
 | `Orbs` | The circles with their slice dots |
 | `LoopPanel` | Loop settings and `WaveStrip` (pick a slice, type its start, Delete, zoom) |

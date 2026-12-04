@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include "../Core/AudioFiles.h"
+#include "../Core/Hash.h"
 
 namespace ui
 {
@@ -183,7 +184,9 @@ void Root::refresh()
                 const auto r = orbs.orbBounds (i) + orbs.getPosition().toFloat();
                 if (first.isEmpty() || r.getX() < first.getX()) first = r;
             }
-        const auto b = juce::Rectangle<int> (72, 72).withCentre ({ juce::roundToInt (first.getX()) - 43 - 36, juce::roundToInt (first.getCentreY()) + 6 });
+        // the circle's centre; the label hangs under it
+        const juce::Point<int> centre { juce::roundToInt (first.getX()) - 43 - AddSample::kCircle / 2, juce::roundToInt (first.getCentreY()) + 6 };
+        const auto b = juce::Rectangle<int> (AddSample::kCircle, AddSample::kFullHeight).withPosition (centre - juce::Point<int> (AddSample::kCircle / 2, AddSample::kCircle / 2));
         if (addSample.getBounds() != b) addSample.setBounds (b);
     }
     if (editing) { loopPanel.refresh(); strip.refresh(); }
@@ -216,12 +219,73 @@ void Root::tick()
     if (macros.isVisible()) macros.tick();
 }
 
+void Backdrop::paintHalftone (juce::Graphics& g, const Theme& theme, juce::Rectangle<float> area)
+{
+    if (theme.dots.empty()) return;
+    constexpr float pitch = 7.f, fadeEdge = 48.f;
+    struct Blob { juce::Point<float> at; float twoSigmaSquared, weight; juce::Colour colour; };
+    const auto seed = (uint64_t) (uint32_t) theme.name.hashCode();
+    std::array<Blob, 5> blobs;
+    for (int k = 0; k < (int) blobs.size(); ++k)
+    {
+        const float sigma = area.getHeight() * (0.18f + 0.25f * cs::hashUnit (k, 3, 0, seed));
+        blobs[(size_t) k] = { { area.getX() + area.getWidth() * (0.12f + 0.8f * cs::hashUnit (k, 1, 0, seed)),
+                                area.getY() + area.getHeight() * (0.10f + 0.8f * cs::hashUnit (k, 2, 0, seed)) },
+                              2.f * sigma * sigma, 0.6f + 0.4f * cs::hashUnit (k, 4, 0, seed),
+                              theme.dots[(size_t) k % theme.dots.size()] };
+    }
+    for (float y = area.getY() + pitch * 0.5f; y < area.getBottom(); y += pitch)
+    {
+        const float edge = juce::jmin (y - area.getY(), area.getBottom() - y) / fadeEdge;
+        const float fade = edge >= 1.f ? 1.f : edge * edge * (3.f - 2.f * edge);   // smoothstep
+        for (float x = area.getX() + pitch * 0.5f; x < area.getRight(); x += pitch)
+        {
+            float sum = 0.f, red = 0.f, green = 0.f, blue = 0.f;
+            for (const auto& b : blobs)
+            {
+                const float w = b.weight * std::exp (-b.at.getDistanceSquaredFrom ({ x, y }) / b.twoSigmaSquared);
+                sum += w;
+                red += w * b.colour.getFloatRed();
+                green += w * b.colour.getFloatGreen();
+                blue += w * b.colour.getFloatBlue();
+            }
+            // below 0.15 no dot, full size from 1: dense blobs, open space between them
+            const float radius = pitch * 0.5f * std::sqrt (juce::jlimit (0.f, 1.f, (sum - 0.15f) / 0.85f) * fade);
+            if (radius < 0.35f || sum <= 0.f) continue;
+            g.setColour (juce::Colour::fromFloatRGBA (red / sum, green / sum, blue / sum, theme.dotAlpha));
+            g.fillEllipse (x - radius, y - radius, radius * 2.f, radius * 2.f);
+        }
+    }
+}
+
 void Backdrop::paint (juce::Graphics& g)
 {
     g.fillAll (col::space);
-    g.setColour (col::star);
-    for (size_t i = 0; i < stars.size(); ++i)
-        g.fillRect (stars[i].x, stars[i].y, i % 7 == 0 ? 2.f : 1.f, i % 7 == 0 ? 2.f : 1.f);
+    if (activeTheme.dots.empty())
+    {
+        halftone = {};   // a theme without dots holds no picture
+        halftoneTheme = {};
+        g.setColour (col::star);
+        for (size_t i = 0; i < stars.size(); ++i)
+            g.fillRect (stars[i].x, stars[i].y, i % 7 == 0 ? 2.f : 1.f, i % 7 == 0 ? 2.f : 1.f);
+    }
+    else
+    {
+        const auto area = juce::Rectangle<float> (0.f, 0.f, (float) kWidth, (float) panelTop);
+        const float scale = juce::jlimit (0.25f, 3.f, std::round (g.getInternalContext().getPhysicalPixelScaleFactor() * 100.f) / 100.f);
+        if (halftone.isNull() || halftoneTheme != activeTheme.name || halftoneTop != panelTop || halftoneScale != scale)
+        {
+            halftone = juce::Image (juce::Image::ARGB, juce::roundToInt (area.getWidth() * scale), juce::roundToInt (area.getHeight() * scale), true);
+            juce::Graphics field (halftone);
+            field.addTransform (juce::AffineTransform::scale (scale));
+            paintHalftone (field, activeTheme, area);
+            halftoneTheme = activeTheme.name;
+            halftoneTop = panelTop;
+            halftoneScale = scale;
+            ++halftoneBuilds;
+        }
+        g.drawImage (halftone, area);
+    }
 
     g.setColour (col::lower);
     g.fillRect (0, panelTop, kWidth, kBarTop - panelTop);

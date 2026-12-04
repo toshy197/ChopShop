@@ -121,3 +121,21 @@ From the review in `review-2026-12.md`; the owner chose the small, clear fixes (
 - **A loop that fails to load** (unreadable, too short, longer than 120 s) shows why in the library's footer for 4 s.
 - **Double-click in the slice strip** adds or removes a marker only on the waveform itself, not on the title row, the view bar or a range handle.
 - **On the audio thread:** JUCE's on-screen keyboard state takes a short lock in `processBlock` (standard JUCE practice, kept). MIDI for each 512-sample chunk has 64 KB reserved in `prepare`.
+
+## Themes and Add a sample (1.6)
+
+- **Four more themes**, after Shrine gate, from images the owner sent on 2026-12-04: *Riso halftone*, *Halftone cyan* and *Night halftone* (three halftone palettes, with their colour codes) and *Leaf blur* (a photo of blurred leaves, no codes: its colours were sampled from the picture; the name is mine, the photo's studio name is not used). Riso and Cyan are light; Night and Leaf blur are dark.
+- **The halftone field** (the owner chose it over colours only, and over moving dots that would cost CPU in a DAW): on the three halftone themes the stage shows dots on a 7 px square grid in place of the stars. Five soft blobs, placed by a hash of the theme's name (the same picture every time), set each dot's size and colour; below a set strength there is no dot, which leaves open space between the blobs; the dots fade out over 48 px at the top of the window and at the lower panel. The field is drawn once into a picture at the window's real pixel scale and redrawn only when the theme, the interface size or the lower panel's top (loop settings open) changes, so a repaint while playing only copies it. Nothing is drawn over the lower panel, the footer or popovers.
+- **Dot strength** is limited by readability: the UI test checks the stage's text (at least 4.5) and labels (at least 3) against the background mixed with each dot colour at full strength. That is why the dots are faint (opacity 0.35, 0.25 and 0.22), why Halftone cyan uses a lighter blue `#3f7fd0` (picked) instead of the palette's navy, and why Night halftone leaves out the palette's near-white `#d9fbff` for dots.
+- **Colours picked, not in the images** (as for 1.4):
+
+| Theme | Background | Borders | Text | Accent | Warning | Slices | Dots, opacity |
+|---|---|---|---|---|---|---|---|
+| Riso halftone | `#f6f1e7` | `#c9bfae` picked | `#1c1b19` picked | `#3a5bff` | `#d93a63` picked | `#c99000` picked, `#ff4f7b`, `#3a5bff` | `#3a5bff` `#ff4f7b` `#ffb800`, 0.35 |
+| Halftone cyan | `#ffffff` | `#b9cbe0` picked | `#0b3d91` | `#0088b8` picked | `#e0388f` picked | `#00a3d9`, `#ff5cae`, `#0b3d91` | `#00a3d9` `#3f7fd0` picked `#ff5cae`, 0.25 |
+| Night halftone | `#08090c` | `#1f2a3d` picked | `#d9fbff` | `#47c6ff` | `#ffb800` picked | `#d9fbff`, `#47c6ff`, `#1f3fff` | `#47c6ff` `#1f3fff`, 0.22 |
+| Leaf blur | `#0c160d` picked | `#2d562f` | `#ecf3ea` picked | `#b1bc50` | `#e8936a` picked | `#bdd6e6`, `#b1bc50`, `#76984c` | none (stars) |
+
+  The palettes' pale yellow and cyan were darkened for slices and the accent where the contrast checks of 1.4 failed (`#ffb800` on the Riso lane: 1.5, where 1.8 is needed; `#c99000` gives 2.4).
+- **Add a sample**: the label ran past the 72 px circle (seen on Fuji morning). The circle now holds only a larger "+" (16 px) and the label sits 6 px under it; the circle keeps its place, and the label is clickable too.
+- **Settings** ends with the version (`ChopShop 1.6.0`), from CMake's project version (`CHOPSHOP_VERSION`).

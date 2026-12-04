@@ -81,6 +81,11 @@ struct Theme
     juce::Colour shade { 0xff000000 };   // laid over: gated audio, the page behind the library
     juce::Colour rim   { 0xff08070f };   // round waveforms
     juce::Colour star  { 0xff8582a8 };
+
+    // A still halftone field on the stage in place of the stars (1.6): dots in these colours, drawn
+    // with this opacity. No colours: the stars.
+    std::vector<juce::Colour> dots;
+    float dotAlpha = 0.f;
 };
 
 // A theme from a palette: B the background, L the borders (a darker colour of the palette on a dark
@@ -129,6 +134,14 @@ inline Theme makeTheme (const char* name, bool light, std::initializer_list<juce
     return th;
 }
 
+// A theme that draws the halftone field, in these colours at this opacity.
+inline Theme withDots (Theme t, std::initializer_list<juce::uint32> dots, float alpha)
+{
+    for (auto c : dots) t.dots.push_back (juce::Colour (c));
+    t.dotAlpha = alpha;
+    return t;
+}
+
 // The default first, then the owner's palettes, in the order they were sent. Colours not in a
 // palette (text white, warnings, lighter slice colours) are marked "picked" in docs/decisions.md.
 inline const std::vector<Theme>& themes()
@@ -155,11 +168,26 @@ inline const std::vector<Theme>& themes()
                    0xff1b090e, 0xff501b1e, 0xffe6e2ea, 0xff8cbbc4, 0xffe8c26a, 0xffa95140, 0xffbb866c, 0xff8cbbc4),
         makeTheme ("Shrine gate", false, { 0xff10121e, 0xff2d1827, 0xff7c2d32, 0xffc57b71, 0xffe2d3ce },
                    0xff10121e, 0xff491f2b, 0xffe9deda, 0xffc57b71, 0xffe8b04a, 0xff924445, 0xffc57b71, 0xffe2d3ce),
+        // 1.6: three halftone palettes (they draw the dot field) and one from a photo of blurred leaves
+        withDots (makeTheme ("Riso halftone", true, { 0xfff6f1e7, 0xfff1e9da, 0xffffb800, 0xffff4f7b, 0xff3a5bff },
+                             0xfff6f1e7, 0xffc9bfae, 0xff1c1b19, 0xff3a5bff, 0xffd93a63, 0xffc99000, 0xffff4f7b, 0xff3a5bff),
+                  { 0xff3a5bff, 0xffff4f7b, 0xffffb800 }, 0.35f),
+        withDots (makeTheme ("Halftone cyan", true, { 0xffffffff, 0xffeef6ff, 0xffff5cae, 0xff00a3d9, 0xff0b3d91 },
+                             0xffffffff, 0xffb9cbe0, 0xff0b3d91, 0xff0088b8, 0xffe0388f, 0xff00a3d9, 0xffff5cae, 0xff0b3d91),
+                  { 0xff00a3d9, 0xff3f7fd0, 0xffff5cae }, 0.25f),
+        withDots (makeTheme ("Night halftone", false, { 0xffd9fbff, 0xff47c6ff, 0xff1f3fff, 0xff0f1218, 0xff08090c },
+                             0xff08090c, 0xff1f2a3d, 0xffd9fbff, 0xff47c6ff, 0xffffb800, 0xffd9fbff, 0xff47c6ff, 0xff1f3fff),
+                  { 0xff47c6ff, 0xff1f3fff }, 0.22f),
+        makeTheme ("Leaf blur", false, { 0xff2d562f, 0xff4e7b4a, 0xff76984c, 0xffb1bc50, 0xffa4c0cc, 0xffbdd6e6 },
+                   0xff0c160d, 0xff2d562f, 0xffecf3ea, 0xffb1bc50, 0xffe8936a, 0xffbdd6e6, 0xffb1bc50, 0xff76984c),
     };
     return all;
 }
 
 inline Theme activeTheme;   // what col:: reads; change it with setTheme
+
+// The product and its version, as Settings shows them; the number is CMake's project version.
+inline juce::String versionText() { return "ChopShop " + juce::String (CHOPSHOP_VERSION); }
 
 // Makes the named theme active (any case); an unknown name gives the default. False if unknown.
 inline bool setTheme (const juce::String& name)

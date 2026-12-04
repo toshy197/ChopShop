@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ChopShop VERSION 1.5.0 LANGUAGES C CXX)
+project(ChopShop VERSION 1.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -37,6 +37,7 @@ target_sources(ChopShopCore INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Library.cpp)
 target_include_directories(ChopShopCore INTERFACE Source third_party third_party/signalsmith-stretch)
 target_compile_definitions(ChopShopCore INTERFACE
+    CHOPSHOP_VERSION="${PROJECT_VERSION}"
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
     JUCE_VST3_CAN_REPLACE_VST2=0
