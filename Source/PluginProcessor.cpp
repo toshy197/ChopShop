@@ -107,19 +107,29 @@ void ChopShopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mi
     cs::Transport t;
     t.bpm = value (ids::bpm);
     bool hostDriven = false;
+    double hostPpq = -1.0;                 // the host's play head, playing or stopped
     if (auto* head = getPlayHead())
         if (auto pos = head->getPosition())
         {
             if (auto bpm = pos->getBpm()) t.bpm = *bpm;
-            if (pos->getIsPlaying())
-                if (auto ppq = pos->getPpqPosition())
+            if (auto ppq = pos->getPpqPosition())
+            {
+                hostPpq = *ppq;
+                if (pos->getIsPlaying())
                 {
                     t.playing = hostDriven = true;
                     t.ppq = *ppq;
                 }
+            }
         }
 
-    if (hostDriven || value (ids::play) < 0.5f)
+    // Play pressed (or automated on) lets the internal transport run; the DAW playing stops it until
+    // Play is pressed again, so stopping the DAW never sets the sequence running on its own.
+    const bool play = value (ids::play) >= 0.5f;
+    if (const bool was = lastPlay.exchange (play); play && ! was) hostTookOver = false;
+    if (hostDriven) hostTookOver = true;
+
+    if (hostDriven || ! play || hostTookOver)
         internalPpq = 0.0;
     else
     {
@@ -128,6 +138,7 @@ void ChopShopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& mi
         internalPpq += n * t.bpm / 60.0 / sampleRate;
     }
 
+    ppqNow.store (t.playing ? t.ppq : juce::jmax (0.0, hostPpq));
     bpmNow.store (t.bpm);
     running.store (t.playing);
     hostRunning.store (hostDriven);
@@ -170,7 +181,7 @@ void ChopShopProcessor::mixFilePreview (AudioBuffer<float>& buffer)
 }
 
 //==============================================================================
-int ChopShopProcessor::loadLoop (const File& file, int slot)
+int ChopShopProcessor::loadLoop (const File& file, int slot, bool undoable)
 {
     if (slot < 0)
     {
@@ -185,10 +196,21 @@ int ChopShopProcessor::loadLoop (const File& file, int slot)
 
     cs::LibraryEntry known;
     const bool analysed = library.find (file, known) && known.analysed;
-    shared.setLoop (slot, file.getFileNameWithoutExtension(), std::move (audio),
-                    analysed ? known.bpm : 0.0, analysed ? known.key : -2, analysed && known.keyMajor);
-    loopFiles[(size_t) slot] = file;
+    if (! shared.setLoop (slot, file.getFileNameWithoutExtension(), std::move (audio),
+                          analysed ? known.bpm : 0.0, analysed ? known.key : -2, analysed && known.keyMajor,
+                          file.getFullPathName(), undoable))
+        return -1;
     return slot;
+}
+
+void ChopShopProcessor::toggleInternalPlay()
+{
+    const bool start = ! internalPlayOn();
+    if (start) hostTookOver = false;
+    auto* param = apvts.getParameter (ids::play);
+    param->beginChangeGesture();
+    param->setValueNotifyingHost (start ? 1.f : 0.f);
+    param->endChangeGesture();
 }
 
 void ChopShopProcessor::randomizeAll()
@@ -205,10 +227,11 @@ void ChopShopProcessor::randomizeSamples()
 {
     const auto p = shared.snapshot();
     Array<File> avoid;
-    for (int i = 0; i < cs::kMaxLoops; ++i)
-        if (p.loops[(size_t) i].loaded())
-            avoid.add (loopFiles[(size_t) i]);
+    for (auto& l : p.loops)
+        if (l.loaded() && File::isAbsolutePath (l.file))
+            avoid.add (File (l.file));
 
+    bool recorded = false;   // the first loop replaced records the undo step for the whole press
     for (int i = 0; i < cs::kMaxLoops; ++i)
     {
         if (! p.loops[(size_t) i].loaded()) continue;
@@ -217,7 +240,11 @@ void ChopShopProcessor::randomizeSamples()
             const auto next = library.randomFile (rng, avoid);
             if (next == File()) break;
             avoid.add (next);
-            if (loadLoop (next, i) >= 0) break;
+            if (loadLoop (next, i, ! recorded) >= 0)
+            {
+                recorded = true;
+                break;
+            }
         }
     }
 }
@@ -268,7 +295,10 @@ File ChopShopProcessor::bounceToTempFile (int laps)
     const double sr = jmax (8000.0, sampleRate);
     auto m = macros();
     m.sequence = true;               // the bounce is of the sequence, whatever MIDI only says
-    const auto audio = cs::renderMix (p, m, sr, bpm, laps, 2.0);
+    // from the start of the lap the song is on, so the random choices are those that played there
+    const double lapPpq = p.pattern.totalSteps() * p.pattern.ppqPerStep();
+    const double from = std::floor (ppqNow.load() / lapPpq + 1.0e-9) * lapPpq;
+    const auto audio = cs::renderMix (p, m, sr, bpm, laps, 2.0, from);
 
     String name = "loop";
     for (auto& l : p.loops)
@@ -283,8 +313,9 @@ void ChopShopProcessor::getStateInformation (MemoryBlock& dest)
 {
     ValueTree root ("CHOPSHOP");
     root.setProperty ("folder", library.folder().getFullPathName(), nullptr);
-    for (int i = 0; i < cs::kMaxLoops; ++i)
-        root.setProperty ("file" + String (i), loopFiles[(size_t) i].getFullPathName(), nullptr);
+    const auto p = shared.snapshot();
+    for (int i = 0; i < cs::kMaxLoops; ++i)   // for versions before 1.5, which keep the paths here
+        root.setProperty ("file" + String (i), p.loops[(size_t) i].file, nullptr);
     root.appendChild (apvts.copyState(), nullptr);
     root.appendChild (shared.toValueTree(), nullptr);
 
@@ -300,13 +331,27 @@ void ChopShopProcessor::setStateInformation (const void* data, int size)
     const auto params = root.getChildWithName ("PARAMS");
     if (params.isValid())
         apvts.replaceState (params.createCopy());
+    // a Play saved on does not start the sequence: it waits for Play to be pressed
+    hostTookOver = true;
+    lastPlay = value (ids::play) >= 0.5f;
     shared.fromValueTree (root.getChildWithName ("PROJECT"));
 
+    // states before 1.5 keep the loops' file paths beside the project
+    const auto p = shared.snapshot();
+    bool missing = false;
     for (int i = 0; i < cs::kMaxLoops; ++i)
-    {
-        const auto path = root.getProperty ("file" + String (i)).toString();
-        loopFiles[(size_t) i] = File::isAbsolutePath (path) ? File (path) : File();
-    }
+        missing = missing || (p.loops[(size_t) i].loaded() && p.loops[(size_t) i].file.isEmpty()
+                              && File::isAbsolutePath (root.getProperty ("file" + String (i)).toString()));
+    if (missing)
+        shared.edit ([&root] (cs::Project& pr)
+        {
+            for (int i = 0; i < cs::kMaxLoops; ++i)
+            {
+                auto& l = pr.loops[(size_t) i];
+                const auto path = root.getProperty ("file" + String (i)).toString();
+                if (l.loaded() && l.file.isEmpty() && File::isAbsolutePath (path)) l.file = path;
+            }
+        }, false);
     const auto folder = root.getProperty ("folder").toString();
     if (library.folder() == File() && File::isAbsolutePath (folder) && File (folder).isDirectory())
         library.setFolder (File (folder));

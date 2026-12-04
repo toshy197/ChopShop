@@ -21,14 +21,14 @@ third_party/               Signalsmith Stretch and Signalsmith Linear (MIT)
 | `Stretch` | Time-stretch and pitch with Signalsmith Stretch, fixed seed so results repeat. |
 | `StretchWorker` | Background thread: stretches loops to the host tempo and matches their key. |
 | `Patterns` | Presets, randomize / clear, scales, cell edits (add, delete, `cutCell`, swap, shift…), key map. |
-| `Project` | `SharedProject`: a `writer` lock for editors and a `lock` the audio thread only try-locks; undo / redo, 60 steps; state as a ValueTree with loops embedded as 24-bit FLAC; `moveMarker`, `addMarker`, `removeMarker`. |
+| `Project` | `SharedProject`: a `writer` lock for editors and a `lock` the audio thread only try-locks; undo / redo, 60 steps, with the audio only undo holds capped at 512 MB; state as a ValueTree with loops embedded as 24-bit FLAC (scaled by a power of two above 0 dBFS, re-used until a loop's audio changes); `moveMarker`, `addMarker`, `removeMarker`. |
 | `Player` | 28 voices, Hermite interpolation, sequencer, macros, MIDI, guide drums, duck. Plays cells from `skip`; at a cut the two parts crossfade. |
 | `Engine` | The signal path shared by playback and rendering: Player → dry + bus 1 + bus 2 → master → duck → + guide → output gain. |
 | `Fx`, `FxInfo` | Eight effects: Delay, Reverb, Dynamics, Distortion, Filter, Glitch, Grains, Shaper. `FxInfo` holds the parameter metadata the UI builds its knobs from. |
-| `Guide` | The synthesised guide grooves. |
+| `Guide` | The synthesised guide grooves: one 4/4 bar each, started again on every bar of the pattern's time signature. |
 | `Hash.h` | Hash-based random numbers, shared by Player and Fx. |
 | `Library` | The user's loop folder: subfolders are categories; background analysis with a cache. |
-| `AudioFiles` | Reading the audio formats JUCE knows, writing WAV. |
+| `AudioFiles` | Reading the audio formats JUCE knows, writing 32-bit float WAV. |
 
 ## UI (`Source/UI/`)
 
@@ -50,12 +50,12 @@ third_party/               Signalsmith Stretch and Signalsmith Linear (MIT)
 
 ## Parameters
 
-Host parameters (PluginProcessor): `gate`, `nudge`, `chance`, `tight` (−1..1), `rndPitch`, `pitchScale`, `scaleNotes`, `bipolar`, `gain` (−48..12 dB), `play`, `bpm` (internal tempo while the host is stopped, 40..240), `midiOnly`. Everything else lives in the project state.
+Host parameters (PluginProcessor): `gate`, `nudge`, `chance`, `tight` (−1..1), `rndPitch`, `pitchScale`, `scaleNotes`, `bipolar`, `gain` (−48..12 dB), `play` (the internal transport; once the DAW has played it waits for Play to be pressed again), `bpm` (internal tempo while the host is stopped, 40..240), `midiOnly`. Everything else lives in the project state.
 
 ## Threads and rules
 
 - The audio thread allocates nothing and only try-locks. Copies of the project are taken under the `writer` lock, so the audio thread never misses a block.
-- Randomness comes from a hash of the pass, the cell and the repeat, so dragging to the DAW gives exactly what played, and two drags give the same file.
+- Randomness comes from a hash of the pass, the cell and the repeat (sequencer), or of the place on the song timeline and the slot (Glitch, Grains, delay hiss). A drag to the DAW renders from the pass the host is on (`renderMix` with a start position), so its choices are those that played there, and two drags give the same file.
 - An effect chain whose input and output have been silent for 4 s sleeps until sound arrives.
 - The editor redraws only what changed: the playhead, the sounding dot, knobs the host moved.
 

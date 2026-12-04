@@ -35,7 +35,7 @@ bool writeWav (const juce::File& file, const juce::AudioBuffer<float>& audio, do
 
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (stream.get(), sampleRate,
-                                                                     (unsigned) audio.getNumChannels(), 24, {}, 0));
+                                                                     (unsigned) audio.getNumChannels(), 32, {}, 0));   // 32 bits: float
     if (w == nullptr) return false;
     stream.release();   // the writer owns it now
     return w->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());

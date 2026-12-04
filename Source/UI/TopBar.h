@@ -259,8 +259,8 @@ struct TopBar : juce::Component
         library.onClick = [this] { if (openLibrary) openLibrary(); };
         refresh_.onClick = [this] { if (openSettings) openSettings(); };
         play.look = Btn::Look::bare;
-        play.onClick = [this] { ctx.setParam (ids::play, ctx.param (ids::play) > 0.5f ? 0.f : 1.f); };
-        play.isOn = [this] { return ctx.param (ids::play) > 0.5f || ctx.proc.isRunning(); };
+        play.onClick = [this] { ctx.proc.toggleInternalPlay(); refresh(); };
+        play.isOn = [this] { return ctx.proc.internalPlayOn() || ctx.proc.isRunning(); };
         play.icon = [this] (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour)
         {
             const auto c = r.getCentre();
@@ -320,7 +320,7 @@ struct TopBar : juce::Component
 
     void refresh()
     {
-        play.label = ctx.param (ids::play) > 0.5f ? "Stop" : "Play";
+        play.label = ctx.proc.internalPlayOn() ? "Stop" : "Play";
         guide.label = cs::guideName (ctx.view.guide.type);
         repaint();
         play.repaint();
@@ -332,7 +332,7 @@ struct TopBar : juce::Component
     {
         const int bpm = juce::roundToInt (ctx.proc.currentBpm());
         if (bpm != shownBpm) { shownBpm = bpm; repaint (bpmArea()); }
-        const bool on = play.isOn(), stop = ctx.param (ids::play) > 0.5f;
+        const bool on = play.isOn(), stop = ctx.proc.internalPlayOn();
         if (on != shownOn || stop != shownStop)
         {
             shownOn = on;

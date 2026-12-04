@@ -48,6 +48,7 @@ struct SliceSettings
 struct Loop
 {
     juce::String name;
+    juce::String file;            // full path of the file it was loaded from; empty if not known
     SamplePtr source;             // empty slot when null
     SliceSettings slicing;
     double tempo = 120.0;

@@ -782,7 +782,7 @@ struct WaveStrip : juce::Component
         }
         else if (const int s = sliceAt (e.position.x); s >= 0 && e.getNumberOfClicks() == 1)
         {
-            grabKeyboardFocus();
+            if (isShowing()) grabKeyboardFocus();
             select (s);
             ctx.proc.engine.player.preview ({ ctx.selectedLoop, s });
         }
@@ -829,8 +829,11 @@ struct WaveStrip : juce::Component
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
+        // only on the waveform itself, not on the title, the view bar or a range handle
         const auto& l = panel.loop();
-        if (! l.loaded()) return;
+        if (! l.loaded() || ! area().contains (e.position)
+            || handle (true).expanded (2.f).contains (e.position) || handle (false).expanded (2.f).contains (e.position))
+            return;
         const int near = juce::roundToInt (5.0 / area().getWidth() * (viewEnd - viewStart) * lengthInSamples());   // 5 px
         const int at = sampleAt (e.position.x);
         int marker = -1;

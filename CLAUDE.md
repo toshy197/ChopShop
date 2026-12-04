@@ -17,6 +17,7 @@ README.md is for users. The notes for working on the code are in `docs/`:
 . .\env.ps1                                            # toolchain from E:\chopshop-tools onto PATH; git needs it too
 .\build.ps1 -Test -BuildDir E:\chopshop-build-X.Y.Z    # configure, build, run the six tests
 .\build.ps1 -Target ChopShopUiTest -BuildDir ...       # one target
+.\debug-test.ps1                                       # Debug build + tests; fails on any JUCE assertion or leak report
 ```
 
 - Always pass `-BuildDir`; the default folder no longer exists. A new folder takes about 6 minutes.

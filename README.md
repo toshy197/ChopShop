@@ -52,6 +52,7 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 
 **Guide drums**
 - Synthesised reference grooves: Kick, House, Drum & Bass, Dubstep Simple, Dubstep Complex, Riddim, Trap and Metronome. Each has its own volume.
+- The guide follows the pattern's time signature: each bar starts the groove again, and the metronome clicks the beats of the bar.
 - *Duck* uses the guide's kick as a sidechain. It ducks the slices and the bus returns, but not the guide itself.
 - Neither the guide nor the duck is included in the audio dragged to the DAW.
 
@@ -89,9 +90,9 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 - Since 1.1 every screen follows the design file: the Keyboard and Effects tabs, the loop settings and slice strip, the library and the popovers.
 
 **Getting audio out**
-- *Drag Audio to DAW* renders the sequence with effects to a 24-bit WAV, plus a 2 s tail. Right-click it to choose 1, 2, 4 or 8 passes.
-- The plugin state saves the loops inside the DAW project as 24-bit FLAC, along with everything else.
-- Undo / redo, 60 steps.
+- *Drag Audio to DAW* renders the sequence with effects to a 32-bit float WAV, plus a 2 s tail, so a mix above 0 dBFS is not clipped. Right-click it to choose 1, 2, 4 or 8 passes. It starts at the pass the DAW's play head is on (or where *Play* is), so Chance, Nudge, Rnd Pitch, Glitch and Grains choose what played there.
+- The plugin state saves the loops inside the DAW project as 24-bit FLAC, along with everything else. Loops louder than 0 dBFS keep their level.
+- Undo / redo, 60 steps. One press of *Samples* is one step.
 - *Settings* (the button beside Drag Audio): interface size 50–300 % and the colour theme (the default and ten more, two of them light), both kept for every project. The window corner also resizes the interface.
 - Space starts and stops the sequence while the DAW is stopped. While the DAW plays, Space is left to the DAW.
 

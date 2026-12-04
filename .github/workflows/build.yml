@@ -30,6 +30,17 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      # The validator used on the development machine (pluginval 1.0.4), run on the file users get.
+      # pluginval is a GUI program: Start-Process waits for it and captures what it prints.
+      - name: Validate (pluginval, strictness 10)
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $run = Start-Process pluginval/pluginval.exe -Wait -NoNewWindow -PassThru -RedirectStandardOutput pluginval.log `
+                   -ArgumentList '--strictness-level','10','--validate-in-process','--validate','build/ChopShop_artefacts/Release/VST3/ChopShop.vst3'
+          Get-Content pluginval.log -Tail 40
+          if ($run.ExitCode -ne 0 -or -not (Select-String -Path pluginval.log -Pattern '^SUCCESS' -Quiet)) { exit 1 }
+
       - name: Pack
         run: Compress-Archive -Path build/ChopShop_artefacts/Release/VST3/ChopShop.vst3 -DestinationPath "ChopShop-${{ github.ref_name }}-Windows-VST3.zip"
 

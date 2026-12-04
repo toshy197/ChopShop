@@ -53,23 +53,29 @@ public:
 
     // Message-thread API for the editor
     cs::Macros macros() const;
-    // Loads into `slot`; slot < 0 takes the first free one. Returns the slot, or -1.
-    int loadLoop (const juce::File&, int slot = -1);
+    // Loads into `slot`; slot < 0 takes the first free one. Returns the slot, or -1 for a file that
+    // cannot be read, is too short or is longer than kMaxLoopSeconds.
+    int loadLoop (const juce::File&, int slot = -1, bool undoable = true);
     void randomizeAll();
     void randomizeSlices();
-    void randomizeSamples();              // every loop gets another library file; the sequence stays
+    void randomizeSamples();              // every loop gets another library file; the sequence stays; one undo step
     juce::Random& random() noexcept       { return rng; }
 
     void setLibraryFolder (const juce::File&);
     void previewFile (const juce::File&, bool stretchToTempo);
     void stopFilePreview();
 
-    // Renders `laps` passes plus effect tail to a 24-bit WAV for dragging into the DAW.
+    // Renders `laps` passes plus effect tail to a 32-bit float WAV for dragging into the DAW. It starts
+    // at the lap the host (or the internal transport) is on, so it holds what played there.
     juce::File bounceToTempFile (int laps);
 
     double currentBpm() const noexcept    { return bpmNow.load(); }
     bool isRunning() const noexcept       { return running.load(); }
     bool isHostPlaying() const noexcept   { return hostRunning.load(); }   // the DAW's transport runs
+    // Play (the internal transport) is on: the Play parameter, unless the DAW has played since Play
+    // was last pressed. Stopping the DAW then does not set the sequence running on its own.
+    bool internalPlayOn() const noexcept  { return value (ids::play) > 0.5f && ! hostTookOver.load(); }
+    void toggleInternalPlay();            // the Play button and Space
 
     cs::SharedProject shared;
     cs::Engine engine;
@@ -85,12 +91,14 @@ private:
 
     juce::File settings;
     juce::Random rng;
-    std::array<juce::File, cs::kMaxLoops> loopFiles;
 
     double sampleRate = 44100.0;
     double internalPpq = 0.0;
     std::atomic<double> bpmNow { 120.0 };
+    std::atomic<double> ppqNow { 0.0 };               // where the song is: the host's play head, or Play's
     std::atomic<bool> running { false }, hostRunning { false };
+    std::atomic<bool> hostTookOver { true };          // the DAW has played since Play was last pressed
+    std::atomic<bool> lastPlay { false };             // the Play parameter in the last block
     bool prepared = false;
 
     juce::SpinLock previewLock;           // guards the three below

@@ -108,7 +108,9 @@ std::vector<FxModeInfo> glitchModes()
         { "Rate", 0.45f, U::division },
         off, off,
         { "Mix", 1.0f, U::percent } }};
-    return { { "Free", p }, { "Sync", p } };
+    auto free = p;                                     // Free reads the knob as events a second
+    free[4] = { "Rate", 0.45f, U::hz, 1.f, 16.f };
+    return { { "Free", free }, { "Sync", p } };
 }
 
 std::vector<FxModeInfo> grainModes()
@@ -122,7 +124,9 @@ std::vector<FxModeInfo> grainModes()
         { "Rnd Octave", 0.2f, U::percent },
         { "Feedback", 0.2f, U::percent, 0.f, 90.f },
         { "Mix", 0.5f, U::percent } }};
-    return { { "Free", p }, { "Sync", p } };
+    auto free = p;                                     // Free reads the knob as grains a second, fewer to the right
+    free[0] = { "Spawn", 0.2f, U::hz, 60.f, 2.f };
+    return { { "Free", free }, { "Sync", p } };
 }
 
 std::vector<FxModeInfo> shaperModes()

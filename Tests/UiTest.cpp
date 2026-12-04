@@ -85,6 +85,7 @@ static void makeLibrary (const File& root)
     write ("Perc/Rolls.wav", makeHits (16, 2.0, kSr));
     write ("Bass/Low Stabs.wav", makeHits (6, 240.0 / 150.0, kSr));
     write ("Melody/Chords.wav", makeChord ({ 50, 53, 57 }, 240.0 / 128.0, kSr));
+    write ("Melody/Clicks 120.wav", makeHits (4, 2.0, kSr));   // the same name as a file in Perc
 }
 
 int main (int argc, char** argv)
@@ -205,7 +206,7 @@ int main (int argc, char** argv)
         CHECK (proc.library.waitUntilAnalysed (30000), "library analysed");
         click (root.top.library);
         auto* lib = root.overlay != nullptr ? dynamic_cast<ui::LibraryPanel*> (root.overlay->content.get()) : nullptr;
-        CHECK (lib != nullptr && lib->rows.size() == 4, "library lists the folder");
+        CHECK (lib != nullptr && lib->rows.size() == 5, "library lists the folder");
         snapshot (*editor, "03_library");
         if (lib != nullptr)
         {
@@ -224,8 +225,14 @@ int main (int argc, char** argv)
         CHECK (dynamic_cast<ui::LibraryPanel*> (root.overlay != nullptr ? root.overlay->content.get() : nullptr) != nullptr,
                "+ Add loop opens the library");
         if (auto* again = dynamic_cast<ui::LibraryPanel*> (root.overlay != nullptr ? root.overlay->content.get() : nullptr))
+        {
             CHECK (std::count_if (again->rows.begin(), again->rows.end(), [&] (const LibraryEntry& e) { return again->isAdded (e); }) == 1,
-                   "the loaded loop shows as Added");
+                   "the loaded loop shows as Added, not another file of the same name");
+            const auto broken = temp.getChildFile ("broken.wav");
+            broken.replaceWithText ("not audio");
+            CHECK (! again->load (broken) && again->notice.isNotEmpty() && root.overlay != nullptr,
+                   "a file that cannot be loaded says so, and the library stays open");
+        }
         root.closeOverlay();
         while (view.pattern.bars > 1) click (root.sequence.half);   // the first random pattern may be two bars
 
@@ -688,6 +695,10 @@ int main (int argc, char** argv)
         CHECK (view.loops[0].starts.size() == 17, "double-click adds a marker");
         doubleClick (strip, where);
         CHECK (view.loops[0].starts.size() == 16, "double-click removes it");
+        for (const auto off : { strip.overviewBar().getCentre(), juce::Point<float> (where.x, strip.area().getY() - 12.f),
+                                strip.handle (true).getCentre() })
+            doubleClick (strip, off);
+        CHECK (view.loops[0].starts.size() == 16, "a double-click off the waveform adds no marker");
         {
             click (strip, where);
             CHECK (strip.selected == 3 && strip.startBox.isVisible(), "click selects a slice");

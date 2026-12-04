@@ -103,6 +103,8 @@ inline Loaded parse (const juce::String& text)
 // The parsed icon; read on first use (message thread only).
 inline const Loaded& load (const Icon& icon)
 {
+    // made first, so JUCE's Path counter outlives the cache and a Debug build reports no false leak
+    static const juce::Path first;
     static std::map<juce::String, Loaded> cache;
     auto it = cache.find (icon.file);
     if (it == cache.end()) it = cache.emplace (icon.file, detail::parse (detail::svgText (icon.file))).first;

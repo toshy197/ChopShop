@@ -30,7 +30,9 @@ private:
     int64_t freePosition = 0;           // timeline for the effects while stopped
 };
 
-// Offline bounce of `laps` passes of the sequence with effects and a tail. No guide.
+// Offline bounce of `laps` passes of the sequence with effects and a tail. No guide. It starts at
+// `startPpq` on the song timeline: random choices are hashed by position, so a bounce from the lap
+// the host is on renders what played there.
 juce::AudioBuffer<float> renderMix (const Project&, const Macros&, double sampleRate, double bpm,
-                                    int laps, double tailSeconds);
+                                    int laps, double tailSeconds, double startPpq = 0.0);
 }

@@ -126,8 +126,8 @@ void Root::openSettings()
 
 void Root::togglePlay()
 {
-    ctx.setParam (ids::play, ctx.param (ids::play) > 0.5f ? 0.f : 1.f);
-    top.play.repaint();
+    ctx.proc.toggleInternalPlay();
+    top.refresh();
 }
 
 void Root::selectLoop (int slot)
@@ -382,11 +382,7 @@ void ChopShopEditor::restyle()
 void ChopShopEditor::timerCallback()
 {
     root->tick();
-    // The DAW took over: Play (and Space) stop asking for the internal transport, so stopping the
-    // DAW does not set the sequence running on its own.
-    auto& proc = root->ctx.proc;
-    if (proc.isHostPlaying() && root->ctx.param (ids::play) > 0.5f)
-        root->ctx.setParam (ids::play, 0.f);
+    // "The DAW took over, Play goes off" is the processor's rule (internalPlayOn), window open or not.
 }
 
 // Space starts and stops the sequence while the DAW is stopped. While the DAW plays, the key is

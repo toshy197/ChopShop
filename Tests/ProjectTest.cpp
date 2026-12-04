@@ -1,5 +1,6 @@
 // Project state, undo and pattern editing tests. Headless.
 #include "TestUtil.h"
+#include "Core/Fx.h"
 #include "Core/Patterns.h"
 #include "Core/Project.h"
 #include "Core/Slicer.h"
@@ -589,10 +590,98 @@ static void testState()
     const auto& y = b.project.loops[0].source->audio;
     float worst = 0.f;
     for (int i = 0; i < x.getNumSamples(); ++i)
-        worst = juce::jmax (worst, std::abs (juce::jlimit (-1.f, 1.f, x.getSample (0, i)) - y.getSample (0, i)));
+        worst = juce::jmax (worst, std::abs (x.getSample (0, i) - y.getSample (0, i)));
     CHECK (y.getNumSamples() == x.getNumSamples() && worst < 1.0e-5f, "state: 24-bit audio");
 
     CHECK (! b.fromValueTree (juce::ValueTree ("JUNK")), "state: rejects other trees");
+}
+
+// What a saved state can hold that this build cannot play as it is: an effect mode past the type's
+// last one, and audio louder than 0 dBFS.
+static void testStateEdges()
+{
+    SharedProject a;
+    load (a, 0);
+    a.edit ([] (Project& p) { p.chains[2].slots[1] = defaultSlot (FxType::Delay); });
+    auto tree = a.toValueTree();
+    for (auto chain : tree)
+        if (chain.hasType ("CHAIN") && (int) chain.getProperty ("index") == 2)
+        {
+            auto f = juce::StringArray::fromTokens (chain.getProperty ("s1").toString(), ",", "");
+            f.set (1, "9");
+            chain.setProperty ("s1", f.joinIntoString (","), nullptr);
+        }
+    SharedProject b;
+    b.fromValueTree (tree);
+    CHECK (b.project.chains[2].slots[1].mode == fxModeCount (FxType::Delay) - 1,
+           "state: an effect mode past the last one loads as the last");
+
+    auto loud = makeHits();
+    loud->audio.applyGain (2.5f);                     // a float file peaking well over 0 dBFS
+    SharedProject c;
+    c.setLoop (0, "loud", loud, 120.0, 0);
+    SharedProject d;
+    d.fromValueTree (c.toValueTree());
+    const auto& got = d.project.loops[0].source->audio;
+    float worst = 0.f;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < got.getNumSamples(); ++i)
+            worst = juce::jmax (worst, std::abs (got.getSample (ch, i) - loud->audio.getSample (ch, i)));
+    CHECK (loud->audio.getMagnitude (0, loud->length()) > 1.5f && got.getNumSamples() == loud->length() && worst < 1.0e-4f,
+           "state: audio above 0 dBFS is kept");
+    SharedProject e;
+    e.fromValueTree (d.toValueTree());
+    CHECK (e.toValueTree().isEquivalentTo (d.toValueTree()), "state: loud audio is stable over a second cycle");
+}
+
+// A save re-uses the encoded audio of loops that have not changed since the last one.
+static void testStateCache()
+{
+    SharedProject sp;
+    for (int slot = 0; slot < kMaxLoops; ++slot)
+        sp.setLoop (slot, "long", makeHits (16, 30.0), 120.0, 0);
+    auto time = [&]
+    {
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        sp.toValueTree();
+        return juce::Time::getMillisecondCounterHiRes() - t0;
+    };
+    const double first = time();
+    sp.edit ([] (Project& p) { p.globalPitch = 2; });
+    const double second = time();
+    std::printf ("state of 4 x 30 s loops: first save %.0f ms, second %.1f ms\n", first, second);
+    CHECK (second < first / 4.0, "state: unchanged loops are not encoded again");
+
+    sp.setLoop (1, "short", makeHits (8), 120.0, 0);
+    SharedProject check;
+    check.fromValueTree (sp.toValueTree());
+    CHECK (check.project.loops[1].source->length() == makeHits (8)->length() && check.project.loops[1].name == "short"
+               && check.project.loops[0].source->length() == sp.project.loops[0].source->length(),
+           "state: a replaced loop is encoded again");
+}
+
+// Undo keeps a bounded amount of replaced audio: past it, the oldest steps go.
+static void testUndoAudioLimit()
+{
+    const size_t oneLoop = (size_t) makeHits()->length() * 2 * sizeof (float);
+    SharedProject sp (oneLoop * 5);                   // room for five replaced loops
+    for (int i = 0; i < 12; ++i)
+        sp.setLoop (0, "loop" + juce::String (i), makeHits(), 120.0, 0);
+    int steps = 0;
+    while (sp.undo()) ++steps;
+    CHECK (steps == 5 && sp.project.loops[0].name == "loop6", "undo: replaced audio past the limit is let go, oldest first");
+
+    SharedProject roomy;
+    for (int i = 0; i < 12; ++i)
+        roomy.setLoop (0, "loop" + juce::String (i), makeHits(), 120.0, 0);
+    steps = 0;
+    while (roomy.undo()) ++steps;
+    CHECK (steps == 12, "undo: every step kept under the default limit");
+
+    SharedProject quiet;
+    load (quiet, 0);
+    CHECK (! quiet.setLoop (1, "too short", makeHits (2, 0.001)) && ! quiet.project.loops[1].loaded(),
+           "load: audio too short to slice is refused");
 }
 
 int main()
@@ -608,5 +697,8 @@ int main()
     testMoveMarker();
     testProcessed();
     testState();
+    testStateEdges();
+    testStateCache();
+    testUndoAudioLimit();
     return testResult();
 }

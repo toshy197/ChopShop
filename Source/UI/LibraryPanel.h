@@ -24,7 +24,7 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
     juce::File previewing;            // the file whose preview plays
     int target;                       // loop slot to fill, -1 = first free
     int seen = -1;
-    juce::uint32 lastReload = 0;
+    juce::uint32 lastReload = 0, noticeUntil = 0;
     inline static bool stretchPreviews = true;
     std::function<void()> done;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -82,6 +82,11 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
     // While a big folder is analysed the version moves on every file: catch up a few times a second.
     void poll()
     {
+        if (notice.isNotEmpty() && juce::Time::getMillisecondCounter() >= noticeUntil)
+        {
+            notice.clear();
+            repaint();
+        }
         if (seen != ctx.proc.library.version.load() && juce::Time::getMillisecondCounter() - lastReload >= 250)
             reload();
     }
@@ -94,17 +99,26 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
 
     bool load (const juce::File& f)
     {
-        if (ctx.proc.loadLoop (f, target) < 0) return false;
+        if (ctx.proc.loadLoop (f, target) < 0)
+        {
+            notice = "Could not load \"" + f.getFileName() + "\": not audio, too short, or longer than "
+                     + juce::String (juce::roundToInt (cs::kMaxLoopSeconds)) + " s";
+            noticeUntil = juce::Time::getMillisecondCounter() + 4000;
+            repaint();
+            return false;
+        }
         ctx.sync();
         finish();
         return true;
     }
 
-    // A loop of that name is loaded already.
+    juce::String notice;              // why the last load failed, shown in the footer for a few seconds
+
+    // That very file is loaded already (another file of the same name is not).
     bool isAdded (const cs::LibraryEntry& e) const
     {
         for (auto& l : ctx.view.loops)
-            if (l.loaded() && l.name == e.name) return true;
+            if (l.loaded() && juce::File::isAbsolutePath (l.file) && juce::File (l.file) == e.file) return true;
         return false;
     }
 
@@ -189,8 +203,11 @@ struct LibraryPanel : juce::Component, juce::ListBoxModel
         // footer
         const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
         const int n = ctx.proc.library.size(), folders = categories.size();
-        drawLabel (g, juce::String (n) + (n == 1 ? " sound" : " sounds") + dot + juce::String (folders) + (folders == 1 ? " folder" : " folders"),
-                   { 22, 516, 300, 16 }, col::dim, 9.5f);
+        if (notice.isNotEmpty())
+            drawLabel (g, notice, { 22, 516, 560, 16 }, col::warn, 9.5f);
+        else
+            drawLabel (g, juce::String (n) + (n == 1 ? " sound" : " sounds") + dot + juce::String (folders) + (folders == 1 ? " folder" : " folders"),
+                       { 22, 516, 300, 16 }, col::dim, 9.5f);
         drawLabel (g, "Stretch previews to project BPM", { 600, 516, 270, 16 }, col::soft, 10.f, juce::Justification::centredRight);
     }
 

@@ -588,6 +588,37 @@ static void testGuide()
     pr.guide = { GuideType::Kick, 0.f, 1.f };
     o = run (pr, {}, kBar, 512, false);
     CHECK (silent (o.guide) && o.duck[200] == 1.f, "guide waits for the transport");
+
+    // The guide follows the pattern's time signature: each of its bars starts the groove again.
+    auto upCrossings = [] (const juce::AudioBuffer<float>& b, int from)
+    {
+        int n = 0;
+        for (int i = from + 1; i < from + 400; ++i)
+            if (b.getSample (0, i - 1) < 0.f && b.getSample (0, i) >= 0.f) ++n;
+        return n;
+    };
+    auto waltz = makeProject();
+    waltz.pattern.beatsPerBar = 3;
+    waltz.pattern.beatUnit = 4;
+    waltz.guide = { GuideType::Metronome, 0.f, 1.f };
+    const auto three = run (waltz, {}, 2 * kBar);
+    // the accent beeps higher than the click
+    CHECK (upCrossings (three.guide, beat (3)) == upCrossings (three.guide, beat (0))
+               && upCrossings (three.guide, beat (3)) > upCrossings (three.guide, beat (1)) + 2
+               && rmsOf (three.guide, beat (1), 400) > 0.05f && rmsOf (three.guide, beat (2), 400) > 0.05f,
+           "guide in 3/4: the metronome accents every third beat");
+    waltz.guide = { GuideType::DnB, 0.f, 1.f };       // kicks on steps 1 and 11 of each bar
+    const auto dnb = run (waltz, {}, 2 * kBar);
+    CHECK (dnb.duck[(size_t) ((int) (12 * kStep) + 200)] < 0.1f && dnb.duck[(size_t) ((int) (16 * kStep) + 200)] > 0.9f,
+           "guide in 3/4: the groove starts again on bar 2");
+    auto seven = makeProject();
+    seven.pattern.beatsPerBar = 7;
+    seven.pattern.beatUnit = 8;
+    seven.guide = { GuideType::Metronome, 0.f, 1.f };
+    const auto eighths = run (seven, {}, 2 * kBar);
+    CHECK (rmsOf (eighths.guide, (int) (2 * kStep), 400) > 0.05f
+               && upCrossings (eighths.guide, (int) (14 * kStep)) == upCrossings (eighths.guide, 0),
+           "guide in 7/8: a click on every eighth, the accent on each bar");
 }
 
 static void testRenderAndSafety()

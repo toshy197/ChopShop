@@ -12,7 +12,7 @@ constexpr double kSr = 48000.0;
 
 struct Head : juce::AudioPlayHead
 {
-    double bpm = 120.0, ppq = 0.0;
+    double bpm = 120.0, ppq = 0.0, from = 0.0;   // `from`: where run() starts the song
     bool playing = true;
 
     juce::Optional<PositionInfo> getPosition() const override
@@ -41,7 +41,7 @@ static juce::AudioBuffer<float> run (ChopShopProcessor& p, int total, int block 
         juce::AudioBuffer<float> view (out.getArrayOfWritePointers(), 2, pos, n);
         juce::MidiBuffer midi;
         if (note != nullptr && pos == 0) midi.addEvent (*note, 0);
-        if (head != nullptr) head->ppq = pos * head->bpm / 60.0 / kSr;
+        if (head != nullptr) head->ppq = head->from + pos * head->bpm / 60.0 / kSr;
         p.processBlock (view, midi);
     }
     return out;
@@ -211,6 +211,15 @@ static void testProcessor (const File& dir, const File& temp)
     const auto after = p->shared.snapshot();
     CHECK (after.loops[0].name != before.loops[0].name && after.loops[1].name != before.loops[1].name, "samples: new files");
     CHECK (after.pattern.cells.size() == before.pattern.cells.size(), "samples: sequence kept");
+    CHECK (after.loops[0].file.isNotEmpty() && after.loops[0].file != before.loops[0].file, "samples: each loop knows its file");
+    {
+        const bool undone = p->shared.undo();
+        const auto back = p->shared.snapshot();
+        CHECK (undone && back.loops[0].name == before.loops[0].name && back.loops[1].name == before.loops[1].name
+                   && back.loops[0].file == before.loops[0].file,
+               "samples: one undo brings every loop back");
+        p->shared.redo();
+    }
 
     // library preview
     p->previewFile (dir.getChildFile ("top.wav"), true);
@@ -274,6 +283,98 @@ static void testEffectsThroughProcessor (const File& dir, const File& temp)
     std::printf ("keys: master effect %.4f, cells sent to bus 1 %.4f\n", difference (keyPlain, keyMaster), difference (keyPlain, keySent));
 }
 
+// Drag to DAW renders from the lap the DAW is on, so Chance and the rest choose what played there,
+// and writes floats, so a mix above 0 dBFS is not clipped.
+static void testBounce (const File& dir, const File& temp)
+{
+    auto p = std::make_unique<ChopShopProcessor> (temp.getChildFile ("bounce_settings"));
+    p->setPlayConfigDetails (0, 2, kSr, 512);
+    p->prepareToPlay (kSr, 512);
+    p->loadLoop (dir.getChildFile ("Perc/hits_a.wav"));
+    p->shared.edit ([] (Project& pr)
+    {
+        juce::Random rng (5);
+        pr.pattern.bars = 1;
+        patterns::applyPreset (pr, 1, rng);           // eighths
+    });
+    set (*p, ids::chance, 0.5f);
+
+    Head head;
+    const auto pattern = p->shared.snapshot().pattern;
+    const double lapPpq = pattern.totalSteps() * pattern.ppqPerStep();
+    const int lap = (int) std::lround (lapPpq * 60.0 / head.bpm * kSr);
+    head.from = 5 * lapPpq;
+    p->worker.update (head.bpm);
+    p->setPlayHead (&head);
+    const auto live = run (*p, lap, 512, &head);
+    head.playing = false;                             // the DAW stops at the start of that lap
+    run (*p, 512, 512, &head);
+    const auto wav = p->bounceToTempFile (1);
+    p->setPlayHead (nullptr);
+    const auto s = readAudioFile (wav);
+    wav.deleteFile();
+    float worst = 1.f;
+    if (s != nullptr && s->length() >= lap)
+    {
+        worst = 0.f;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < lap; ++i)
+                worst = juce::jmax (worst, std::abs (s->audio.getSample (c, i) - live.getSample (c, i)));
+    }
+    std::printf ("bounce from lap 5 against what played there: worst difference %.6f\n", worst);
+    CHECK (peak (live) > 0.05f && worst < 1.0e-4f, "bounce: starts at the lap the DAW is on");
+
+    set (*p, ids::gain, 12.f);
+    p->shared.edit ([] (Project& pr) { pr.loops[0].gainDb = 12.f; });
+    const auto hot = p->bounceToTempFile (1);
+    const auto h = readAudioFile (hot);
+    hot.deleteFile();
+    CHECK (h != nullptr && peak (h->audio) > 1.05f, "bounce: a mix above 0 dBFS is written unclipped");
+}
+
+// Once the DAW has played, stopping it does not set the sequence running at the internal tempo:
+// Play has to be pressed again. The processor keeps this rule, whether the window is open or not.
+static void testHostTakesOver (const File& dir, const File& temp)
+{
+    auto p = std::make_unique<ChopShopProcessor> (temp.getChildFile ("takeover_settings"));
+    p->setPlayConfigDetails (0, 2, kSr, 256);
+    p->prepareToPlay (kSr, 256);
+    p->loadLoop (dir.getChildFile ("Perc/hits_a.wav"));
+    p->toggleInternalPlay();
+    run (*p, 4800);
+    CHECK (p->isRunning() && p->internalPlayOn(), "Play starts the internal transport");
+
+    Head head;
+    p->setPlayHead (&head);
+    run (*p, 48000, 256, &head);
+    head.playing = false;
+    run (*p, 48000, 256, &head);
+    CHECK (! p->isRunning() && ! p->internalPlayOn(), "the DAW played and stopped: the sequence stays stopped");
+    p->setPlayHead (nullptr);
+    run (*p, 4800);
+    CHECK (! p->isRunning(), "and stays stopped without a play head");
+
+    p->toggleInternalPlay();
+    run (*p, 4800);
+    CHECK (p->isRunning() && p->internalPlayOn(), "Play pressed again starts it");
+    p->toggleInternalPlay();
+    run (*p, 4800);
+    CHECK (! p->isRunning() && ! p->internalPlayOn(), "and Play again stops it");
+
+    // a state saved while Play was on does not start the sequence when it is loaded
+    set (*p, ids::play, 1.f);
+    run (*p, 256);
+    CHECK (p->isRunning(), "the Play parameter switched on starts it");
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+    auto q = std::make_unique<ChopShopProcessor> (temp.getChildFile ("takeover_settings2"));
+    q->setPlayConfigDetails (0, 2, kSr, 256);
+    q->prepareToPlay (kSr, 256);
+    q->setStateInformation (state.getData(), (int) state.getSize());
+    run (*q, 4800);
+    CHECK (! q->isRunning() && ! q->internalPlayOn(), "a loaded state does not start the sequence");
+}
+
 int main()
 {
     const juce::ScopedJuceInitialiser_GUI gui;
@@ -284,6 +385,8 @@ int main()
     testLibrary (lib, temp);
     testProcessor (lib, temp);
     testEffectsThroughProcessor (lib, temp);
+    testBounce (lib, temp);
+    testHostTakesOver (lib, temp);
 
     temp.deleteRecursively();
     return testResult();

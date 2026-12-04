@@ -18,8 +18,11 @@ class SharedProject
 {
 public:
     static constexpr int kUndoDepth = 60;
+    // Audio that only the undo steps still hold (replaced or removed loops) is kept up to this many
+    // bytes; past it the oldest steps go.
+    static constexpr size_t kUndoAudioBytes = (size_t) 512 << 20;
 
-    SharedProject();
+    explicit SharedProject (size_t undoAudioBytes = kUndoAudioBytes);
 
     juce::CriticalSection lock;
     Project project;
@@ -37,8 +40,9 @@ public:
 
     // Loads or replaces a loop. tempo <= 0 and key < -1 mean "detect". The first loop also gets
     // a random sequence and a default keyboard map; replacing keeps the sequence and effects.
-    void setLoop (int slot, const juce::String& name, SamplePtr audio, double tempo = 0.0, int key = -2,
-                  bool keyMajor = false);
+    // `file` is the path it came from. Returns false, changing nothing, for audio too short to slice.
+    bool setLoop (int slot, const juce::String& name, SamplePtr audio, double tempo = 0.0, int key = -2,
+                  bool keyMajor = false, const juce::String& file = {}, bool undoable = true);
     void removeLoop (int slot);
     void reslice (int slot, const SliceSettings&);
     void addMarker (int slot, int sample);
@@ -62,11 +66,19 @@ private:
     void commit (Project&& next);     // writer mutex must be held
     Project stripped() const;         // current state without worker buffers
     void restore (Project&& next);
+    void trimUndo();                  // drops the oldest steps past the audio limit; writer mutex held
+    void encodedAudio (int slot, const Loop&, juce::MemoryBlock& flac, double& gain) const;
 
     mutable juce::CriticalSection writer;
     std::deque<Project> undoStack, redoStack;
     std::vector<SamplePtr> retired;
     uint64_t idCounter = 0;
+    size_t undoAudioLimit;
+
+    // Each slot's audio as saved, so a save does not encode a loop again until its audio changes
+    struct Encoded { uint64_t id = 0; juce::MemoryBlock flac; double gain = 1.0; };
+    mutable juce::CriticalSection encodedLock;
+    mutable std::array<Encoded, kMaxLoops> encoded;
 };
 
 Project makeDefaultProject();

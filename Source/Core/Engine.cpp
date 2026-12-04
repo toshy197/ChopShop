@@ -10,7 +10,7 @@ void Engine::prepare (double sampleRate)
     rack.prepare (sr);
     scratch.setSize (8, kChunk);
     duck.assign ((size_t) kChunk, 1.f);
-    chunkMidi.ensureSize (4096);
+    chunkMidi.ensureSize (65536);   // dense MIDI (CC streams) in a big host block, without growing here
     freePosition = 0;
 }
 
@@ -24,7 +24,9 @@ void Engine::reset()
 void Engine::process (const Project& pr, const Macros& m, const Transport& t, const juce::MidiBuffer& midi,
                       float* left, float* right, int numSamples)
 {
-    const double bpm = juce::jlimit (20.0, 400.0, t.bpm);
+    // Positions follow the host's own tempo, whatever it is, so the chunks of a big block sit where
+    // the player expects them. The effects hold their rates to 20..400 BPM themselves.
+    const double bpm = t.bpm > 1.0 ? t.bpm : 120.0;
     const double pps = bpm / 60.0 / sr;
 
     for (int pos = 0; pos < numSamples; pos += kChunk)
@@ -88,12 +90,13 @@ void Engine::process (const Project& pr, const Macros& m, const Transport& t, co
 }
 
 juce::AudioBuffer<float> renderMix (const Project& project, const Macros& macros, double sr, double bpm,
-                                    int laps, double tailSeconds)
+                                    int laps, double tailSeconds, double startPpq)
 {
     Project pr = project;
     pr.guide.type = GuideType::None;
     bpm = juce::jlimit (20.0, 400.0, bpm);
     laps = juce::jlimit (1, 64, laps);
+    startPpq = juce::jmax (0.0, startPpq);
 
     const double lapPpq = pr.pattern.totalSteps() * pr.pattern.ppqPerStep();
     const int body = juce::roundToInt (laps * lapPpq * 60.0 / bpm * sr);
@@ -112,7 +115,7 @@ juce::AudioBuffer<float> renderMix (const Project& project, const Macros& macros
         Transport t;
         t.playing = pos < body;
         t.bpm = bpm;
-        t.ppq = pos * bpm / 60.0 / sr;
+        t.ppq = startPpq + pos * bpm / 60.0 / sr;
         engine->process (pr, macros, t, noMidi, result.getWritePointer (0, pos), result.getWritePointer (1, pos), n);
         pos += n;
     }

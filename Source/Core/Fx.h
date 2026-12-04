@@ -54,7 +54,8 @@ public:
     FxProcessor();
     ~FxProcessor();
 
-    void prepare (double sampleRate, const ImpulseResponses&);
+    // `seed` salts the slot's random choices (Glitch, Grains, delay hiss); the rack passes the slot's place.
+    void prepare (double sampleRate, const ImpulseResponses&, int seed = 0);
     void reset();
     // Leaves the buffer untouched when the slot is empty or off.
     void process (const FxSlot&, float* left, float* right, int numSamples, const FxContext&);

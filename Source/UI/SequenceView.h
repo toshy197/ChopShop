@@ -406,7 +406,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget, juce::TooltipClient
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        grabKeyboardFocus();
+        if (isShowing()) grabKeyboardFocus();   // never off screen in use; the UI test drives it without a window
         zone = hit (e.position, active);
         downAt = e.position;
         ctx.beginGesture();

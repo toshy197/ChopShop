@@ -4,7 +4,8 @@ Choices that the specification and the design file do not settle. They may diffe
 
 ## Sound and behaviour
 
-- **Randomness is repeatable.** Chance, Nudge and Rnd Pitch come from a hash of the pass, the step and a salt. Each pass of the loop differs from the last, but the same state always renders the same audio. Dragging to the DAW gives exactly what you heard, and dragging twice gives the same file.
+- **Randomness is repeatable.** Chance, Nudge and Rnd Pitch come from a hash of the pass, the step and a salt. Glitch, Grains and the delay's hiss hash their place on the song timeline, salted by the slot's place in the rack (1.5). Each pass of the loop differs from the last, but the same state always renders the same audio, and dragging twice gives the same file.
+- **Drag Audio starts where the song is** (owner's choice, 1.5): at the start of the pass the DAW's play head is on, playing or stopped, or where *Play* is. The random choices then match what played there. What a bounce cannot match: effect tails carried in from before that pass (delay echoes, reverb, the grains' history and feedback), because the bounce starts its effects fresh. The bounce holds the tempo to 20–400 BPM.
 - **Content we wrote ourselves:** the guide grooves, the preset rhythms and slice patterns, effect ranges and defaults, and duck depth and release.
 - **Inferred from tooltips:** Nudge's "neighbouring slice" below 75 %, how far Tight cuts or fades, the meaning of *Shift by slice*, and custom scales made by clicking notes.
 - **Key** is stored as the minor tonic, so C Maj and A Min count as the same key when matching. The Min/Maj choice only changes the name shown.
@@ -76,7 +77,7 @@ The owner sent hover texts from the original (2026-12-03). Behaviour follows the
   - ÷2 (double speed) halves every cell. If a cell has an odd length the grid gets twice as fine instead (1/16 to 1/32, 1/8T to 1/16T). Refused when that would need a step shorter than 1/32 (or 1/16T). With two or more bars the bar count halves; a one-bar pattern plays twice in its bar.
   - Cut parts keep playing on from the right place (their start in the slice scales with the speed). Slides, pitch and the rest stay.
 - **The bar count** is now its own box (1–8, drag or wheel) where the design writes it: more bars repeat the pattern, fewer cut it off. Before 1.3, ÷2 and ×2 did this.
-- **Space** starts and stops the sequence from the plugin window while the DAW is stopped (the same as the Play button). While the DAW plays, the plugin leaves Space alone. On Windows, JUCE posts keys the plugin did not use to the host's window, so the DAW's own Space should still work. When Space is handled, its key-down and key-up are claimed too, so the host does not also get them. The editor takes the keyboard focus when clicked; text boxes keep Space for typing. When the DAW starts playing, the internal Play switches off, so stopping the DAW does not set the plugin's sequence running.
+- **Space** starts and stops the sequence from the plugin window while the DAW is stopped (the same as the Play button). While the DAW plays, the plugin leaves Space alone. On Windows, JUCE posts keys the plugin did not use to the host's window, so the DAW's own Space should still work. When Space is handled, its key-down and key-up are claimed too, so the host does not also get them. The editor takes the keyboard focus when clicked; text boxes keep Space for typing. When the DAW starts playing, the internal Play switches off, so stopping the DAW does not set the plugin's sequence running. Since 1.5 the processor keeps this rule, with the window open or closed: the *Play* parameter stays as it is, but the internal transport waits until Play is pressed again. A state saved with Play on does not start the sequence when it is loaded.
 - **Settings** opens from the button beside Drag Audio (the design's refresh icon stays). It holds the interface size: 50, 75, 100, 125, 150, 175, 200, 250 or 300 %. The size is kept for every project in `%APPDATA%\ChopShop\ChopShop.settings`. The window corner still resizes freely between 50 and 300 %.
 
 ## Themes (1.4)
@@ -101,3 +102,22 @@ The owner sent hover texts from the original (2026-12-03). Behaviour follows the
 
   "Picked" colours are mixes of the palette's own stops (or of a stop with white or black), except the warnings, which are chosen to stand apart from the accent.
 - **Readability**: the UI test checks every theme for contrast (WCAG ratio): text on the background at least 7, button text on panels 4.5, labels on the lower panel 3.5, the accent on panels 3, the warning on the lane 3, each slice colour on the lane 1.8. It prints the ratios.
+
+## Code review fixes (1.5)
+
+From the review in `review-2026-12.md`; the owner chose the small, clear fixes (2026-12-04).
+
+- **Effect modes this build does not have** (a newer version's state) load and play as the type's last mode.
+- **Host tempo:** chunk positions follow the host's own tempo at any value, so tempos outside 20–400 BPM no longer double or drop hits in big host blocks. The effects still hold their rates to 20–400 BPM.
+- **The guide follows the time signature** (owner's choice): the grooves are one 4/4 bar of sixteenths, and each bar of the pattern starts one again. In 3/4 the groove's last beat is cut; in 5/4 the bar goes on with the groove's start. The metronome accents each bar and clicks each beat of the signature's unit (eighths in 7/8 and 6/8).
+- **Glitch and Grains slots are independent** (owner's choice): each slot salts its random choices with its place in the rack (chain × 4 + slot). The first slot of bus 1 keeps 1.4's Glitch choices; Glitch elsewhere decides differently. Grains changed in every slot: there is one grain in each step of a spawn grid on the song timeline, placed in its step by *Spawn Rnd* (up to 80 % of the gap). Before, the gaps themselves varied by up to ±80 % and counted from when the effect started.
+- **Free knob labels:** Glitch *Free* shows its rate as 1–16 Hz (events a second, slow on the left), Grains *Free* its spawn as 60–2 Hz. *Sync* still shows note values. Glitch *Free* and *Sync* turn opposite ways (Sync's 1/32 on the left is fast); the knob mapping was kept so saved projects sound the same.
+- **Drag Audio writes 32-bit float WAV** (owner's choice), so a mix above 0 dBFS is not clipped.
+- **Temporary WAVs are kept** (owner's choice): each drag writes a new `ChopShop_*.wav` in `%TEMP%`, and nothing deletes them. Deleting them is unsafe, because some DAWs use the dragged file where it is instead of copying it.
+- **Loops above 0 dBFS in the state:** such a loop is scaled down by a power of two before the 24-bit FLAC encoding (exact, so saving again does not drift), and the loop stores a `gain` property to undo it. Versions before 1.5 ignore `gain` and play such a loop quieter by that factor.
+- **A save re-uses the encoded audio** of each loop until the loop's audio changes. That costs memory: each loop's FLAC, roughly half the size of its 24-bit audio, stays in memory.
+- **Each loop remembers its file** (`file` in the loop's state), so undo brings the path back with the loop. The paths are still written beside the project (`file0`–`file3`) for older versions, and read from there for states saved before 1.5. The library marks a row *Added* only for that very file, not another file of the same name.
+- **Undo:** one press of *Samples* is one undo step. Audio that only undo steps still hold (replaced or removed loops) is kept up to 512 MB; past it the oldest steps go, but the last step always stays.
+- **A loop that fails to load** (unreadable, too short, longer than 120 s) shows why in the library's footer for 4 s.
+- **Double-click in the slice strip** adds or removes a marker only on the waveform itself, not on the title row, the view bar or a range handle.
+- **On the audio thread:** JUCE's on-screen keyboard state takes a short lock in `processBlock` (standard JUCE practice, kept). MIDI for each 512-sample chunk has 64 KB reserved in `prepare`.

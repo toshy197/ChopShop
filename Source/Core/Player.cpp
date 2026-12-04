@@ -257,12 +257,17 @@ void Player::scheduleGuide (const Project& pr, double from, double pps, int n)
 {
     if (pr.guide.type == GuideType::None) return;
     constexpr double stepPpq = 0.25;
+    // Each bar of the pattern's time signature starts the groove again; the metronome clicks its beats.
+    const auto& pat = pr.pattern;
+    const int unit = pat.beatUnit == 1 || pat.beatUnit == 2 || pat.beatUnit == 8 || pat.beatUnit == 16 ? pat.beatUnit : 4;
+    const int perBeat = 16 / unit;                                     // sixteenths in a beat
+    const int perBar = juce::jmax (1, juce::jlimit (1, 16, pat.beatsPerBar) * perBeat);
     for (auto k = (int64_t) std::floor (from / stepPpq - 1.0e-9); (double) k * stepPpq < from + n * pps; ++k)
     {
         const int at = offsetOf ((double) k * stepPpq, from, pps);
         if (k < 0 || at < 0 || at >= n) continue;
         for (int d = 0; d < kDrums; ++d)
-            if (guideHit (pr.guide.type, d, (int) (k % 16)))
+            if (guideHit (pr.guide.type, d, (int) (k % perBar), perBeat))
             {
                 Event e;
                 e.kind = EventKind::drum;

@@ -182,6 +182,7 @@ struct FxProcessor::State
     const ImpulseResponses* irs = nullptr;
     FxType type = FxType::None;
     int mode = 0;
+    int64_t seed = 0;          // the slot's place in the rack: two slots never make the same random choices
 
     Ring ring;                 // delay line, glitch history, grain source, pre-delay
     Shifter shifter;
@@ -191,7 +192,6 @@ struct FxProcessor::State
     // delay
     double delaySamples = -1.0, lfo = 0.0;
     float lp[2] {}, hp[2] {}, duckEnv = 0.f, noiseEnv = 0.f;
-    int64_t noiseCounter = 0;
 
     // reverb
     float shimmer[2] {};
@@ -225,8 +225,7 @@ struct FxProcessor::State
     struct Grain { bool on = false; double delay = 0, step = 0; int age = 0, length = 1; float panL = 1, panR = 1; };
     static constexpr int kGrains = 24;
     Grain grains[kGrains];
-    int64_t spawnIndex = 0;
-    double untilSpawn = 0.0;
+    int64_t spawnSlot = -1, spawnAt = -1;
 
     // shaper
     float shaperGain = 1.f;
@@ -239,7 +238,6 @@ struct FxProcessor::State
         delaySamples = -1.0;
         lfo = 0.0;
         lp[0] = lp[1] = hp[0] = hp[1] = duckEnv = noiseEnv = 0.f;
-        noiseCounter = 0;
         shimmer[0] = shimmer[1] = 0.f;
         for (auto& f : fdl) std::fill (f.begin(), f.end(), 0.f);
         std::fill (&inBlock[0][0], &inBlock[0][0] + sizeof (inBlock) / sizeof (float), 0.f);
@@ -259,8 +257,7 @@ struct FxProcessor::State
         segPos = 0;
         blend = 0.f;
         for (auto& g : grains) g.on = false;
-        spawnIndex = 0;
-        untilSpawn = 0.0;
+        spawnSlot = spawnAt = -1;
         shaperGain = 1.f;
     }
 
@@ -325,7 +322,7 @@ struct FxProcessor::State
                 noiseEnv += (w > noiseEnv ? envAtt : envRel) * (w - noiseEnv);
                 if (noiseEnv > 1.0e-4f)
                 {
-                    const float hiss = (hashUnit (noiseCounter++, 11) - 0.5f) * 0.006f * juce::jmin (1.f, noiseEnv * 5.f);
+                    const float hiss = (hashUnit (ctx.position + i, seed, 0, 11) - 0.5f) * 0.006f * juce::jmin (1.f, noiseEnv * 5.f);
                     wet[0] += hiss;
                     wet[1] += hiss;
                 }
@@ -639,14 +636,14 @@ struct FxProcessor::State
                 segment = index;
                 segLength = period;
                 segPos = (int) (at % period);
-                const float roll = hashUnit (index, 21);
+                const float roll = hashUnit (index, seed, 0, 21);
                 float edge = s.p[0];
                 action = roll < edge ? 1
                        : roll < (edge += s.p[1]) ? 2
                        : roll < (edge += s.p[2]) ? 3
                        : roll < (edge += s.p[3]) ? 4 : 0;
-                const int divisions = 2 << (int) (hashUnit (index, 22) * 3.f);   // 2, 4, 8
-                readRate = action == 4 ? (hashUnit (index, 23) < 0.5f ? 2.0 : 0.5) : 1.0;
+                const int divisions = 2 << (int) (hashUnit (index, seed, 0, 22) * 3.f);   // 2, 4, 8
+                readRate = action == 4 ? (hashUnit (index, seed, 0, 23) < 0.5f ? 2.0 : 0.5) : 1.0;
                 readPos = action == 1 ? (double) (period / divisions) : 0.0;
             }
 
@@ -698,40 +695,42 @@ struct FxProcessor::State
     void granular (const FxSlot& s, float* l, float* r, int n, const FxContext& ctx)
     {
         const bool sync = mode == 1;
-        const double interval = sync ? divisionBeats (s.p[0]) * 60.0 / ctx.bpm * sr
-                                     : sr / expo (1.f - s.p[0], 2.f, 60.f);
+        const double interval = juce::jmax (32.0, sync ? divisionBeats (s.p[0]) * 60.0 / ctx.bpm * sr
+                                                       : sr / expo (1.f - s.p[0], 2.f, 60.f));
         const double size = lin (s.p[2], 10.f, 400.f) * 0.001 * sr;
         const double semis = std::round (lin (s.p[4], -12.f, 12.f));
         const float fb = s.p[6] * 0.9f, mix = s.p[kMixParam];
 
         for (int i = 0; i < n; ++i)
         {
+            // One grain in each slot of a grid on the song timeline, placed in its slot by a hash of
+            // the slot (Spawn Rnd). Grains depend on the song position only, so a bounce from any
+            // bar spawns what played there, however long the effect has been running.
             const int64_t at = ctx.position + i;
-            bool spawn = false;
-            if (sync && s.p[1] <= 0.f)
-                spawn = at % juce::jmax ((int64_t) 32, (int64_t) std::llround (interval)) == 0;
-            else if ((untilSpawn -= 1.0) <= 0.0)
+            const auto gridSlot = (int64_t) std::floor ((double) at / interval);
+            if (gridSlot != spawnSlot)
             {
-                spawn = true;
-                untilSpawn += juce::jmax (32.0, interval * (1.0 + s.p[1] * (hashUnit (spawnIndex, 31) * 1.6 - 0.8)));
+                spawnSlot = gridSlot;
+                spawnAt = (int64_t) std::ceil ((double) gridSlot * interval
+                                               + interval * 0.8 * s.p[1] * hashUnit (gridSlot, seed, 0, 31));
             }
 
-            if (spawn)
+            if (at == spawnAt)
             {
-                const int64_t id = spawnIndex++;
+                const int64_t id = gridSlot;
                 for (auto& g : grains)
                 {
                     if (g.on) continue;
                     double pitch = semis;
-                    if (hashUnit (id, 32) < s.p[5]) pitch += hashUnit (id, 33) < 0.5f ? 12.0 : -12.0;
+                    if (hashUnit (id, seed, 0, 32) < s.p[5]) pitch += hashUnit (id, seed, 0, 33) < 0.5f ? 12.0 : -12.0;
                     const double ratio = std::pow (2.0, pitch / 12.0);
                     g.on = true;
                     g.age = 0;
-                    g.length = juce::jmax (64, (int) (size * (1.0 + s.p[3] * (hashUnit (id, 34) * 1.6 - 0.8))));
+                    g.length = juce::jmax (64, (int) (size * (1.0 + s.p[3] * (hashUnit (id, seed, 0, 34) * 1.6 - 0.8))));
                     g.step = 1.0 - ratio;      // change of the delay per sample
                     // start far enough back that a fast grain never catches the write head
-                    g.delay = 64.0 + juce::jmax (0.0, ratio - 1.0) * g.length + hashUnit (id, 35) * 0.15 * sr;
-                    const float pan = hashUnit (id, 36);
+                    g.delay = 64.0 + juce::jmax (0.0, ratio - 1.0) * g.length + hashUnit (id, seed, 0, 35) * 0.15 * sr;
+                    const float pan = hashUnit (id, seed, 0, 36);
                     g.panL = std::cos (pan * 1.5707963f) * 1.2f;
                     g.panR = std::sin (pan * 1.5707963f) * 1.2f;
                     break;
@@ -799,11 +798,12 @@ struct FxProcessor::State
 FxProcessor::FxProcessor() : state (std::make_unique<State>()) {}
 FxProcessor::~FxProcessor() = default;
 
-void FxProcessor::prepare (double sr, const ImpulseResponses& irs)
+void FxProcessor::prepare (double sr, const ImpulseResponses& irs, int seed)
 {
     auto& s = *state;
     s.sr = sr;
     s.irs = &irs;
+    s.seed = seed;
     shaperPreset (0);                 // build the static tables now, not on the audio thread
     fxModeCount (FxType::None);
     s.ring.prepare ((int) (kBufferSeconds * sr));
@@ -834,11 +834,13 @@ void FxProcessor::process (const FxSlot& slot, float* l, float* r, int n, const 
         s.type = FxType::None;   // start clean when it comes back
         return;
     }
-    if (slot.type != s.type || slot.mode != s.mode)
+    // a mode this build does not have (a newer version's) plays as the last one, without a reset per block
+    const int mode = juce::jlimit (0, fxModeCount (slot.type) - 1, slot.mode);
+    if (slot.type != s.type || mode != s.mode)
     {
         s.clear();
         s.type = slot.type;
-        s.mode = juce::jlimit (0, fxModeCount (slot.type) - 1, slot.mode);
+        s.mode = mode;
     }
 
     FxContext c = ctx;
@@ -873,9 +875,9 @@ void FxProcessor::process (const FxSlot& slot, float* l, float* r, int n, const 
 void FxRack::prepare (double sr)
 {
     irs.prepare (sr);
-    for (auto& chain : slots)
-        for (auto& s : chain)
-            s.prepare (sr, irs);
+    for (int c = 0; c < kChains; ++c)
+        for (int i = 0; i < kFxSlots; ++i)
+            slots[(size_t) c][(size_t) i].prepare (sr, irs, c * kFxSlots + i);
     sleepAfter = (int64_t) (kBufferSeconds * sr);
     quiet.fill (sleepAfter);
 }

@@ -15,7 +15,7 @@ const char* const grooves[kGuideTypes][kDrums] {
     { "x......x..x.....", "........x.......", "x.x.x.x.x.x.x.x.", "................", "................" },   // Riddim
     { "x......x..x..x..", "........x......x", "xxx.x.xxx.x.xxxx", "................", "................" },   // Dubstep Complex
     { "x.....x...x..x..", "........x.......", "xxxxxxxxxxxxxxxx", "................", "................" },   // Trap
-    { "................", "................", "................", "x...............", "....x...x...x..." },   // Metronome
+    { "................", "................", "................", "x...............", "....x...x...x..." },   // Metronome (4/4; see guideHit)
 };
 }
 
@@ -34,11 +34,14 @@ const char* guideName (GuideType t)
     return names[juce::jlimit (0, kGuideTypes - 1, (int) t)];
 }
 
-bool guideHit (GuideType t, int drum, int step16)
+bool guideHit (GuideType t, int drum, int step, int stepsPerBeat)
 {
     const int g = juce::jlimit (0, kGuideTypes - 1, (int) t);
-    if (drum < 0 || drum >= kDrums) return false;
-    return grooves[g][drum][((step16 % 16) + 16) % 16] == 'x';
+    if (drum < 0 || drum >= kDrums || step < 0) return false;
+    if (t == GuideType::Metronome)   // the accent on the bar, a click on each other beat
+        return drum == kDrumAccent ? step == 0
+                                   : drum == kDrumClick && step > 0 && step % juce::jmax (1, stepsPerBeat) == 0;
+    return grooves[g][drum][step % 16] == 'x';
 }
 
 std::vector<float> synthDrum (int drum, double sr)

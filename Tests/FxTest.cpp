@@ -176,7 +176,8 @@ static Project engineProject()
     return pr;
 }
 
-static Buffer runEngine (Engine& e, const Project& pr, const Macros& m, int total, int block)
+static Buffer runEngine (Engine& e, const Project& pr, const Macros& m, int total, int block,
+                         double bpm = 120.0, double startPpq = 0.0)
 {
     Buffer b (2, total);
     b.clear();
@@ -186,8 +187,8 @@ static Buffer runEngine (Engine& e, const Project& pr, const Macros& m, int tota
         const int n = juce::jmin (block, total - pos);
         Transport t;
         t.playing = true;
-        t.bpm = 120.0;
-        t.ppq = pos * 2.0 / kTestSr;
+        t.bpm = bpm;
+        t.ppq = startPpq + pos * bpm / 60.0 / kTestSr;
         counting = true;
         e.process (pr, m, t, midi, b.getWritePointer (0, pos), b.getWritePointer (1, pos), n);
         counting = false;
@@ -442,12 +443,168 @@ static void testCellPitchIsHeard()
     }
 }
 
+// A saved slot whose mode this build does not have (a newer version's) plays as the last mode. It was
+// reset on every block, which wiped a delay's echoes.
+static void testModeOutOfRange()
+{
+    ImpulseResponses irs;
+    irs.prepare (kTestSr);
+    FxProcessor fx;
+    fx.prepare (kTestSr, irs);
+    const int len = (int) (2 * kTestSr);
+    auto last = defaultSlot (FxType::Delay, fxModeCount (FxType::Delay) - 1);
+    last.p[kMixParam] = 1.f;
+    auto past = last;
+    past.mode = fxModeCount (FxType::Delay);
+    auto a = burst (len), b = burst (len);
+    fx.reset();
+    runSlot (fx, last, a);
+    fx.reset();
+    runSlot (fx, past, b);
+    CHECK (a.getMagnitude (len / 2, len / 2) > 0.01f && difference (a, b) < 1.0e-6f,
+           "fx: a mode past the last one plays as the last mode");
+}
+
+// Host tempos outside 20..400 BPM: the chunks inside a big host block sit where the host's own tempo
+// puts them, so the block size changes nothing.
+static void testExtremeHostTempo()
+{
+    auto engine = std::make_unique<Engine>();
+    engine->prepare (kTestSr);
+    const auto pr = engineProject();
+    for (const double bpm : { 450.0, 15.0 })
+    {
+        const int total = (int) (3 * kTestSr);
+        engine->reset();
+        const auto small = runEngine (*engine, pr, {}, total, 512, bpm);
+        engine->reset();
+        const auto big = runEngine (*engine, pr, {}, total, 2048, bpm);
+        CHECK (small.getMagnitude (0, total) > 0.1f && difference (small, big) < 2.0e-3f,
+               bpm > 400.0 ? "engine: 450 BPM from the host, any block size" : "engine: 15 BPM from the host, any block size");
+    }
+}
+
+// A bounce from a later lap is what the engine plays there: Chance, Nudge, Rnd Pitch, Glitch and
+// Grains all choose by song position.
+static void testRenderFromLap()
+{
+    auto pr = engineProject();
+    pr.chains[0].slots[1] = defaultSlot (FxType::Glitch, 0, true);
+    pr.chains[1].slots[1] = defaultSlot (FxType::Grains, 0, true);
+    Macros m;
+    m.chance = 0.5f;
+    m.nudge = 0.3f;
+    m.rndPitch = 0.3f;
+    const double lapPpq = pr.pattern.totalSteps() * pr.pattern.ppqPerStep();
+    const double from = 3 * lapPpq;
+    const int lap = (int) std::lround (lapPpq * 60.0 / 120.0 * kTestSr);
+
+    auto engine = std::make_unique<Engine>();
+    engine->prepare (kTestSr);
+    const auto live = runEngine (*engine, pr, m, lap, 512, 120.0, from);
+    const auto bounce = renderMix (pr, m, kTestSr, 120.0, 1, 0.0, from);
+    const auto fromTop = renderMix (pr, m, kTestSr, 120.0, 1, 0.0);
+    CHECK (bounce.getNumSamples() == lap && live.getMagnitude (0, lap) > 0.1f && difference (live, bounce) < 1.0e-5f
+               && difference (live, fromTop) > 0.01f,
+           "render: a bounce from a later lap matches what played there");
+}
+
+// Grains spawn by song position: a slot started part way through (a bounce from bar 17 starts fresh)
+// spawns the same grains as one that ran from the top, once its history has filled.
+static void testGrainsFollowPosition()
+{
+    ImpulseResponses irs;
+    irs.prepare (kTestSr);
+    FxProcessor fromTop, fresh;
+    fromTop.prepare (kTestSr, irs);
+    fresh.prepare (kTestSr, irs);
+    const int total = (int) (6 * kTestSr), late = (int) (2 * kTestSr) + 123, compareFrom = (int) (4 * kTestSr);
+
+    Buffer input (2, total);
+    juce::Random rng (9);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < total; ++i)
+            input.setSample (c, i, 0.3f * (rng.nextFloat() * 2.f - 1.f));
+
+    for (int mode = 0; mode < fxModeCount (FxType::Grains); ++mode)
+    {
+        auto slot = defaultSlot (FxType::Grains, mode);
+        slot.p[1] = 0.6f;                 // spawn jitter
+        slot.p[6] = 0.f;                  // no feedback: the history is only the input
+        slot.p[kMixParam] = 1.f;
+        auto run = [&] (FxProcessor& fx, Buffer& b, int from)
+        {
+            fx.reset();
+            for (int pos = from; pos < total; pos += 512)
+            {
+                const int n = juce::jmin (512, total - pos);
+                FxContext ctx;
+                ctx.bpm = 120.0;
+                ctx.position = pos;
+                fx.process (slot, b.getWritePointer (0, pos), b.getWritePointer (1, pos), n, ctx);
+            }
+        };
+        auto a = input, b = input;
+        run (fromTop, a, 0);
+        run (fresh, b, late);
+        float worst = 0.f;
+        for (int c = 0; c < 2; ++c)
+            for (int i = compareFrom; i < total; ++i)
+                worst = juce::jmax (worst, std::abs (a.getSample (c, i) - b.getSample (c, i)));
+        CHECK (worst < 1.0e-5f, mode == 0 ? "grains (Free): spawns follow the song position" : "grains (Sync): spawns follow the song position");
+    }
+}
+
+// The same Glitch or Grains on two chains makes its own choices.
+static void testSlotsIndependent()
+{
+    FxRack rack;
+    rack.prepare (kTestSr);
+    for (const auto type : { FxType::Glitch, FxType::Grains })
+    {
+        FxChain chain;
+        chain.slots[0] = defaultSlot (type, 1);
+        chain.slots[0].p[kMixParam] = 1.f;
+        const int len = (int) (0.5 * kTestSr);
+        auto a = burst (len), b = a;
+        rack.reset();
+        for (int pos = 0; pos < len; pos += 512)
+        {
+            const int n = juce::jmin (512, len - pos);
+            FxContext ctx;
+            ctx.bpm = 120.0;
+            ctx.position = pos;
+            rack.process (0, chain, a.getWritePointer (0, pos), a.getWritePointer (1, pos), n, ctx);
+            rack.process (1, chain, b.getWritePointer (0, pos), b.getWritePointer (1, pos), n, ctx);
+        }
+        CHECK (difference (a, b) > 0.01f, type == FxType::Glitch ? "glitch: two slots make their own choices"
+                                                                 : "grains: two slots make their own choices");
+    }
+}
+
+// Free modes read their knob in Hz; Sync modes as a note value.
+static void testFreeKnobLabels()
+{
+    CHECK (fxValueText (FxType::Glitch, 0, 4, 0.f) == "1 Hz" && fxValueText (FxType::Glitch, 0, 4, 1.f) == "16 Hz"
+               && fxValueText (FxType::Glitch, 1, 4, 0.f) == "1/32",
+           "glitch: Free rate in Hz, Sync rate as a note value");
+    CHECK (fxValueText (FxType::Grains, 0, 0, 0.f) == "60 Hz" && fxValueText (FxType::Grains, 0, 0, 1.f) == "2 Hz"
+               && fxValueText (FxType::Grains, 1, 0, 0.f) == "1/32",
+           "grains: Free spawn in Hz, Sync spawn as a note value");
+}
+
 int main()
 {
     testCellPitchIsHeard();
     testCutIsSeamless();
     testEveryMode();
     testEngine();
+    testModeOutOfRange();
+    testExtremeHostTempo();
+    testRenderFromLap();
+    testGrainsFollowPosition();
+    testSlotsIndependent();
+    testFreeKnobLabels();
     testIdleCost();
     CHECK (allocations == 0, "no C++ allocations while processing");
     return testResult();

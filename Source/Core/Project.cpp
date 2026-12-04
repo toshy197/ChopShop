@@ -114,7 +114,7 @@ std::shared_ptr<Sample> decodeFlac (const juce::MemoryBlock& data)
 }
 
 //==============================================================================
-SharedProject::SharedProject() : project (makeDefaultProject()) {}
+SharedProject::SharedProject (size_t undoAudioBytes) : project (makeDefaultProject()), undoAudioLimit (undoAudioBytes) {}
 
 Project SharedProject::snapshot() const
 {
@@ -153,6 +153,7 @@ void SharedProject::edit (const std::function<void (Project&)>& fn, bool undoabl
     auto next = snapshot();
     fn (next);
     commit (std::move (next));
+    if (undoable) trimUndo();
 }
 
 void SharedProject::pushUndo()
@@ -161,6 +162,30 @@ void SharedProject::pushUndo()
     undoStack.push_back (stripped());
     if ((int) undoStack.size() > kUndoDepth) undoStack.pop_front();
     redoStack.clear();
+    trimUndo();
+}
+
+// Audio the undo steps hold that the project no longer uses: loops replaced or removed since. Past the
+// limit the oldest steps go, but the last step always stays.
+void SharedProject::trimUndo()
+{
+    auto held = [this]
+    {
+        std::vector<const Sample*> counted;
+        for (auto& l : project.loops)
+            if (l.loaded()) counted.push_back (l.source.get());
+        size_t bytes = 0;
+        for (auto& p : undoStack)
+            for (auto& l : p.loops)
+                if (l.loaded() && std::find (counted.begin(), counted.end(), l.source.get()) == counted.end())
+                {
+                    counted.push_back (l.source.get());
+                    bytes += (size_t) l.source->audio.getNumChannels() * (size_t) l.source->length() * sizeof (float);
+                }
+        return bytes;
+    };
+    while (undoStack.size() > 1 && held() > undoAudioLimit)
+        undoStack.pop_front();
 }
 
 void SharedProject::restore (Project&& next)
@@ -207,14 +232,15 @@ bool SharedProject::redo()
 bool SharedProject::canUndo() const { const juce::ScopedLock wl (writer); return ! undoStack.empty(); }
 bool SharedProject::canRedo() const { const juce::ScopedLock wl (writer); return ! redoStack.empty(); }
 
-void SharedProject::setLoop (int slot, const juce::String& name, SamplePtr audio, double tempo, int key,
-                             bool keyMajor)
+bool SharedProject::setLoop (int slot, const juce::String& name, SamplePtr audio, double tempo, int key,
+                             bool keyMajor, const juce::String& file, bool undoable)
 {
-    if (! slotOk (slot) || audio == nullptr || audio->length() < 2 * kMinSliceSamples) return;
+    if (! slotOk (slot) || audio == nullptr || audio->length() < 2 * kMinSliceSamples) return false;
 
     // analyse before taking any lock
     Loop l;
     l.name = name;
+    l.file = file;
     l.source = std::move (audio);
     l.tempo = tempo > 0.0 ? tempo : estimateBpm (l.source->length(), l.source->sampleRate);
     l.keyMajor = keyMajor;
@@ -245,7 +271,8 @@ void SharedProject::setLoop (int slot, const juce::String& name, SamplePtr audio
         if (first)
             patterns::assignDefaultKeys (p);
         patterns::repairRefs (p);
-    });
+    }, undoable);
+    return true;
 }
 
 void SharedProject::removeLoop (int slot)
@@ -367,6 +394,34 @@ void SharedProject::collectGarbage()
 }
 
 //==============================================================================
+// A loop's audio as saved: FLAC, encoded once per buffer (the loop id changes with the audio). Audio
+// louder than 0 dBFS is scaled down by a power of two, which is exact, and `gain` brings it back.
+void SharedProject::encodedAudio (int slot, const Loop& l, juce::MemoryBlock& flac, double& gain) const
+{
+    const juce::ScopedLock cl (encodedLock);
+    auto& e = encoded[(size_t) slot];
+    if (e.id != l.id || e.flac.isEmpty())
+    {
+        const auto& audio = l.source->audio;
+        const float peak = audio.getMagnitude (0, audio.getNumSamples());
+        double g = 1.0;
+        while (peak > g && g < 65536.0) g *= 2.0;
+        juce::MemoryBlock block;
+        bool ok = false;
+        if (g == 1.0)
+            ok = encodeFlac (audio, l.source->sampleRate, block);
+        else
+        {
+            juce::AudioBuffer<float> scaled (audio);
+            scaled.applyGain ((float) (1.0 / g));
+            ok = encodeFlac (scaled, l.source->sampleRate, block);
+        }
+        e = ok ? Encoded { l.id, std::move (block), g } : Encoded {};
+    }
+    flac = e.flac;
+    gain = e.gain;
+}
+
 juce::ValueTree SharedProject::toValueTree() const
 {
     const Project p = snapshot();   // encode outside the lock so a save never blocks the audio thread
@@ -378,14 +433,23 @@ juce::ValueTree SharedProject::toValueTree() const
     for (int i = 0; i < kMaxLoops; ++i)
     {
         const auto& l = p.loops[(size_t) i];
-        if (! l.loaded()) continue;
+        if (! l.loaded())
+        {
+            const juce::ScopedLock cl (encodedLock);   // an emptied slot lets its saved audio go
+            encoded[(size_t) i] = {};
+            continue;
+        }
         juce::MemoryBlock flac;
-        if (! encodeFlac (l.source->audio, l.source->sampleRate, flac)) continue;
+        double gain = 1.0;
+        encodedAudio (i, l, flac, gain);
+        if (flac.isEmpty()) continue;
 
         juce::ValueTree lt ("LOOP");
         lt.setProperty ("slot", i, nullptr);
         lt.setProperty ("name", l.name, nullptr);
+        lt.setProperty ("file", l.file, nullptr);
         lt.setProperty ("audio", flac, nullptr);
+        if (gain != 1.0) lt.setProperty ("gain", gain, nullptr);
         const auto& s = l.slicing;
         lt.setProperty ("slicing", join ({ (int) s.mode, s.sensitivity, s.minGap, s.rangeStart, s.rangeEnd,
                                            s.declickMs, s.fixedCount, s.gridDiv, s.gridBpm }), nullptr);
@@ -457,11 +521,18 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
             if (! slotOk (slot) || block == nullptr) continue;
             auto audio = decodeFlac (*block);
             if (audio == nullptr || audio->length() < 2 * kMinSliceSamples) continue;
+            const double gain = juce::jlimit (1.0, 65536.0, (double) child.getProperty ("gain", 1.0));   // 1.5.0
+            if (gain != 1.0) audio->audio.applyGain ((float) gain);
 
             auto& l = p.loops[(size_t) slot];
             l.name = child.getProperty ("name").toString();
+            l.file = child.getProperty ("file").toString();   // 1.5.0
             l.source = audio;
             l.id = ++idCounter;
+            {
+                const juce::ScopedLock cl (encodedLock);   // saving again re-uses the block just read
+                encoded[(size_t) slot] = { l.id, *block, gain };
+            }
 
             const auto s = split (child.getProperty ("slicing").toString());
             if (s.size() >= 9)
@@ -564,7 +635,7 @@ bool SharedProject::fromValueTree (const juce::ValueTree& t)
                 if (f.size() < 3 + kFxParams) continue;
                 auto& s = chain.slots[(size_t) i];
                 s.type = (FxType) juce::jlimit (0, (int) FxType::Shaper, f[0].getIntValue());
-                s.mode = juce::jlimit (0, 15, f[1].getIntValue());
+                s.mode = juce::jlimit (0, fxModeCount (s.type) - 1, f[1].getIntValue());
                 s.on = f[2].getIntValue() != 0;
                 for (int k = 0; k < kFxParams; ++k)
                     s.p[(size_t) k] = juce::jlimit (0.f, 1.f, f[3 + k].getFloatValue());
