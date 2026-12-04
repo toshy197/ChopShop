@@ -4,7 +4,7 @@
 
 namespace cs
 {
-StretchWorker::StretchWorker (SharedProject& s) : juce::Thread ("ChopShop stretch"), shared (s) {}
+StretchWorker::StretchWorker (SharedProject& s) : juce::Thread ("Chopcorn stretch"), shared (s) {}
 StretchWorker::~StretchWorker() { stop(); }
 
 void StretchWorker::start() { startThread (juce::Thread::Priority::low); }

@@ -16,12 +16,13 @@ constexpr int kPanelTop = 520;                 // the lower panel on every tab
 constexpr int kTallPanelTop = 580;             // ... in loop settings: the slice strip
 constexpr int kBarTop = 716;                   // the footer
 
-// Every colour the interface draws with. The default theme is the design file's; the others are
-// made from a few colours of a palette each (makeTheme). One theme is active at a time, for every
-// window of the plugin; `col::` names its colours, so a switch shows at the next repaint.
+// Every colour the interface draws with. Theme {} is the design file's ("Original"); the others are
+// made from a few colours of a palette each (makeTheme). Since 1.7 the default is Fuji morning. One
+// theme is active at a time, for every window of the plugin; `col::` names its colours, so a switch
+// shows at the next repaint.
 struct Theme
 {
-    juce::String name { "Default" };
+    juce::String name { "Original" };   // "Default" until 1.6
     bool light = false;                   // dark text on a light background
     std::vector<juce::Colour> swatch { juce::Colour (0xff17162a), juce::Colour (0xff5a68ff), juce::Colour (0xffa6a9ff),
                                        juce::Colour (0xff5fe0ff), juce::Colour (0xffff56e8) };   // shown in Settings
@@ -142,7 +143,7 @@ inline Theme withDots (Theme t, std::initializer_list<juce::uint32> dots, float 
     return t;
 }
 
-// The default first, then the owner's palettes, in the order they were sent. Colours not in a
+// The design's own first, then the owner's palettes, in the order they were sent. Colours not in a
 // palette (text white, warnings, lighter slice colours) are marked "picked" in docs/decisions.md.
 inline const std::vector<Theme>& themes()
 {
@@ -184,17 +185,21 @@ inline const std::vector<Theme>& themes()
     return all;
 }
 
-inline Theme activeTheme;   // what col:: reads; change it with setTheme
+// The theme of a first start, and of a saved name no theme has: "Default" from 1.4 to 1.6 among them.
+constexpr const char* kDefaultTheme = "Fuji morning";
+
+inline Theme activeTheme;   // what col:: reads; change it with setTheme. The editor sets it on opening.
 
 // The product and its version, as Settings shows them; the number is CMake's project version.
-inline juce::String versionText() { return "ChopShop " + juce::String (CHOPSHOP_VERSION); }
+inline juce::String versionText() { return "Chopcorn " + juce::String (CHOPSHOP_VERSION); }
 
 // Makes the named theme active (any case); an unknown name gives the default. False if unknown.
 inline bool setTheme (const juce::String& name)
 {
     for (const auto& t : themes())
         if (t.name.equalsIgnoreCase (name)) { activeTheme = t; return true; }
-    activeTheme = themes().front();
+    for (const auto& t : themes())
+        if (t.name == kDefaultTheme) activeTheme = t;
     return false;
 }
 
@@ -253,23 +258,72 @@ inline juce::Colour& star = activeTheme.star;
 }
 
 //==============================================================================
-// Inter, built into the binary (SIL Open Font License, Resources/fonts/OFL.txt).
+// Two faces, built into the binary, both under the SIL Open Font License (Resources/fonts/OFL.txt and
+// OFL-PixelifySans.txt): Pixelify Sans for titles, from 13 pt up (the owner's pick in 1.7), and Inter
+// for everything smaller, where a pixel face stops being readable.
 enum class Weight { regular = 0, medium, semibold, bold };
+constexpr float kTitlePoints = 13.f;
 
-inline juce::Typeface::Ptr typeface (Weight w)
+inline juce::Typeface::Ptr typeface (Weight w, float points = 0.f)
 {
-    static const juce::Typeface::Ptr faces[] {
+    static const juce::Typeface::Ptr inter[] {
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterRegular_ttf, ChopShopFonts::InterRegular_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterMedium_ttf, ChopShopFonts::InterMedium_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterSemiBold_ttf, ChopShopFonts::InterSemiBold_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterBold_ttf, ChopShopFonts::InterBold_ttfSize) };
-    return faces[(int) w];
+    static const juce::Typeface::Ptr pixel[] {
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::PixelifySansRegular_ttf, ChopShopFonts::PixelifySansRegular_ttfSize),
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::PixelifySansMedium_ttf, ChopShopFonts::PixelifySansMedium_ttfSize),
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::PixelifySansSemiBold_ttf, ChopShopFonts::PixelifySansSemiBold_ttfSize),
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::PixelifySansBold_ttf, ChopShopFonts::PixelifySansBold_ttfSize) };
+    return (points >= kTitlePoints ? pixel : inter)[(int) w];
 }
 
 // Design sizes are point sizes; `tracking` spreads capitals as in the design's small labels.
 inline juce::Font pt (float size, Weight w = Weight::regular, float tracking = 0.f)
 {
-    return juce::Font (juce::FontOptions (typeface (w)).withPointHeight (size).withKerningFactor (tracking));
+    return juce::Font (juce::FontOptions (typeface (w, size)).withPointHeight (size).withKerningFactor (tracking));
+}
+
+// The CHOPCORN wordmark in square pixels, 5 x 7 a letter. Pixelify's capital C has only a notch for
+// an opening, and in spaced capitals the footer read "OHOPOORN"; this C is open on the whole right
+// side. Only the wordmark's letters are drawn; others leave a gap.
+inline const char* const* pixelGlyph (juce::juce_wchar c)
+{
+    static const char* const C[] { ".XXXX", "X....", "X....", "X....", "X....", "X....", ".XXXX" };
+    static const char* const H[] { "X...X", "X...X", "X...X", "XXXXX", "X...X", "X...X", "X...X" };
+    static const char* const O[] { ".XXX.", "X...X", "X...X", "X...X", "X...X", "X...X", ".XXX." };
+    static const char* const P[] { "XXXX.", "X...X", "X...X", "XXXX.", "X....", "X....", "X...." };
+    static const char* const R[] { "XXXX.", "X...X", "X...X", "XXXX.", "X.X..", "X..X.", "X...X" };
+    static const char* const N[] { "X...X", "XX..X", "X.X.X", "X.X.X", "X..XX", "X...X", "X...X" };
+    switch (c)
+    {
+        case 'C': return C;  case 'H': return H;  case 'O': return O;
+        case 'P': return P;  case 'R': return R;  case 'N': return N;
+        default:  return nullptr;
+    }
+}
+
+// Width in cells: 5 a letter, 2 between letters.
+inline int pixelTextCells (const juce::String& s) { return s.isEmpty() ? 0 : s.length() * 7 - 2; }
+
+// `s` from `leftCentre` (its left edge, its middle row), `cell` units a square. Squares are snapped
+// to whole device pixels, so they stay sharp at every interface size.
+inline void drawPixelText (juce::Graphics& g, const juce::String& s, juce::Point<float> leftCentre, float cell, juce::Colour c)
+{
+    const float px = juce::jlimit (0.25f, 8.f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    auto snap = [px] (float v) { return std::round (v * px) / px; };
+    const float unit = juce::jmax (1.f, std::round (cell * px)) / px;
+    const float x0 = snap (leftCentre.x), y0 = snap (leftCentre.y - unit * 3.5f);
+    juce::RectangleList<float> squares;
+    for (int i = 0; i < s.length(); ++i)
+        if (const auto* rows = pixelGlyph (s[i]))
+            for (int row = 0; row < 7; ++row)
+                for (int col = 0; col < 5; ++col)
+                    if (rows[row][col] == 'X')
+                        squares.addWithoutMerging ({ x0 + (float) (i * 7 + col) * unit, y0 + (float) row * unit, unit, unit });
+    g.setColour (c);
+    g.fillRectList (squares);
 }
 
 inline void drawLabel (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, juce::Colour c, float size,
@@ -337,7 +391,8 @@ inline juce::Colour sliceColour (int loop, float position)
 // `size` is the line height, as the views written before the 1.0 design use it.
 inline juce::Font font (float size, bool bold = false)
 {
-    return juce::Font (juce::FontOptions (typeface (bold ? Weight::semibold : Weight::regular)).withHeight (size));
+    // which face: Inter's line height is about 1.22 times its point size
+    return juce::Font (juce::FontOptions (typeface (bold ? Weight::semibold : Weight::regular, size * 0.82f)).withHeight (size));
 }
 
 inline void drawText (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, juce::Colour c,

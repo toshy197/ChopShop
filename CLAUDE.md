@@ -1,6 +1,8 @@
 # ChopShop — working notes
 
 A loop slicer and pattern sampler (VST3 + Standalone), JUCE 8.0.4, C++17, Windows only.
+Since 1.7 the product is called **Chopcorn** (`Chopcorn.vst3`, `Chopcorn.exe`, `%APPDATA%\Chopcorn`); the code, the
+CMake targets, the build folders and the repository keep the name ChopShop.
 README.md is for users. The notes for working on the code are in `docs/`:
 
 | File | What it holds |

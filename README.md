@@ -1,8 +1,8 @@
-# ChopShop
+# Chopcorn
 
 A loop slicer and pattern sampler: VST3 and Standalone, built with JUCE 8.0.4 and C++17.
 
-Load up to four loops. ChopShop slices them, stretches them to the host tempo, puts them in the same key, and builds a step sequence from the slices. You can reshuffle the sequence, edit it, run it through effects, and drag the result into your DAW as a WAV file.
+Load up to four loops. Chopcorn slices them, stretches them to the host tempo, puts them in the same key, and builds a step sequence from the slices. You can reshuffle the sequence, edit it, run it through effects, and drag the result into your DAW as a WAV file.
 
 No third-party samples are included. Everything you hear comes from your own files, apart from the built-in synthesised guide drums.
 
@@ -86,14 +86,14 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 - Laid out from the design file: a loop column on the left (name, tempo, key, slice count, *+ Add loop*, loop count), the circles in a corner frame, the five Performance knobs, and the sequence below.
 - The sliders button right of the length lock shows or hides the grid settings (Swing through the lock), to keep the bar tidy.
 - The selected cell has its fade and gate handles and a bar with bus sends, pitch, repeats, gate, gain, lock, shuffle, copy and delete.
-- Icons are the design file's SVG exports (`Resources/icons`). The font is Inter. Both are built into the plugin.
+- Icons are the design file's SVG exports (`Resources/icons`). Titles (13 pt and up) are in Pixelify Sans, smaller text in Inter; the CHOPCORN wordmark in the footer is drawn in square pixels. All are built into the plugin.
 - Since 1.1 every screen follows the design file: the Keyboard and Effects tabs, the loop settings and slice strip, the library and the popovers.
 
 **Getting audio out**
 - *Drag Audio to DAW* renders the sequence with effects to a 32-bit float WAV, plus a 2 s tail, so a mix above 0 dBFS is not clipped. Right-click it to choose 1, 2, 4 or 8 passes. It starts at the pass the DAW's play head is on (or where *Play* is), so Chance, Nudge, Rnd Pitch, Glitch and Grains choose what played there.
 - The plugin state saves the loops inside the DAW project as 24-bit FLAC, along with everything else. Loops louder than 0 dBFS keep their level.
 - Undo / redo, 60 steps. One press of *Samples* is one step.
-- *Settings* (the button beside Drag Audio): interface size 50–300 % and the colour theme (the default and fourteen more, four of them light; three draw a still halftone dot pattern behind the circles), both kept for every project. The version is shown at the bottom. The window corner also resizes the interface.
+- *Settings* (the button beside Drag Audio): interface size 50–300 % and the colour theme (fifteen, four of them light; three draw a still halftone dot pattern behind the circles; Fuji morning until you pick one, Original is the design file's), both kept for every project. The version is shown at the bottom. The window corner also resizes the interface.
 - Space starts and stops the sequence while the DAW is stopped. While the DAW plays, Space is left to the DAW.
 
 ## Gestures that are not visible on screen
@@ -132,7 +132,9 @@ cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Output goes to `build/ChopShop_artefacts/Release/VST3/ChopShop.vst3` and `.../Standalone/`.
+Output goes to `build/ChopShop_artefacts/Release/VST3/Chopcorn.vst3` and `.../Standalone/Chopcorn.exe`.
+
+**From ChopShop (1.6 and older):** the plugin was called ChopShop until 1.6. Remove the old `ChopShop.vst3` from your VST3 folder when you install `Chopcorn.vst3`. The plugin's IDs did not change, so a host should open old projects with Chopcorn (not checked in a host). On the first start Chopcorn copies `%APPDATA%\ChopShop` (Sound Lib folder, library cache, interface size and theme) to `%APPDATA%\Chopcorn`; the old folder is left as it was.
 
 - **Windows without Visual Studio:**
   - `env.ps1` puts a portable MSVC, Windows SDK, CMake, Ninja and git on `PATH`. By default it looks in `E:\chopshop-tools`; set `CHOPSHOP_TOOLS` to use another folder.

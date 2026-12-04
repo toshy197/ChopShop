@@ -142,7 +142,7 @@ inline constexpr Icon lock        { "lock.svg" };
 inline constexpr Icon copy        { "copy.svg" };
 inline constexpr Icon undo        { "undo.svg" };
 inline constexpr Icon redo        { "redo.svg" };
-inline constexpr Icon logo        { "logo.svg" };          // the CS mark in the footer
+inline constexpr Icon logo        { "logo.svg" };          // the CC mark in the footer
 inline constexpr Icon dice        { "dice.svg" };          // randomize keys
 inline constexpr Icon fadeIn      { "fadeIn.svg" };
 inline constexpr Icon fadeOut     { "fadeOut.svg" };

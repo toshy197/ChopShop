@@ -190,6 +190,7 @@ public:
     void setScale (float s);
     void setTheme (const juce::String& name);   // every open window of the plugin takes it
     static inline bool rememberSettings = true;
+    static juce::PropertiesFile::Options settingsFile();   // %APPDATA%\Chopcorn\Chopcorn.settings
 
     ui::LookAndFeel look;
     std::unique_ptr<ui::Root> root;
@@ -197,7 +198,6 @@ public:
 private:
     void timerCallback() override;
     void restyle();   // after a theme change
-    static juce::PropertiesFile::Options settingsFile();
     static inline juce::Array<ChopShopEditor*> openEditors;
     bool spaceHeld = false;
     juce::TooltipWindow tooltips { this };

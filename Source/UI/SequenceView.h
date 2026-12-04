@@ -243,8 +243,9 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget, juce::TooltipClient
                 const auto colour = sliceColour (ref.loop, (float) ref.slice / (float) n);
                 const float hit = r.getWidth() / (float) c.repeats;
                 // what a hit really plays: the slice's audio moved by the cell's slide, from the cell's
-                // place in it, for as long as the hit lasts or the audio runs; drawn low in the cell, as
-                // in the design. Drum lets it ring past the cell, which the cell cannot show.
+                // place in it, for as long as the hit lasts or the audio runs; mirrored round the middle of
+                // the cell below the tags and the <> tab, whole, as the keyboard strip draws it. Drum lets
+                // it ring past the cell, which the cell cannot show.
                 const double span = pat::sourceSamplesOf (l, pat::beatsPlayed (p, l, (double) c.length / c.repeats, c.pitch, bpm));
                 const double shift = juce::jlimit ((double) -from, (double) (l.source->length() - to), pat::sourceSamplesOf (l, c.slide));
                 const double a = from + shift + pat::sourceSamplesOf (l, c.skip);
@@ -255,7 +256,7 @@ struct CellGrid : juce::Component, juce::DragAndDropTarget, juce::TooltipClient
                     g.reduceClipRegion (r.toNearestInt());
                     for (int k = 0; k < c.repeats; ++k)
                         drawWave (g, *l.source, (int) a, (int) (a + heard),
-                                  { r.getX() + (float) k * hit, 40.f, (hit - 1.f) * (float) (heard / span), 56.f }, 1.f,
+                                  { r.getX() + (float) k * hit, kTop + 15.f, (hit - 1.f) * (float) (heard / span), h - kTop - 19.f }, 1.f,
                                   colour.withAlpha (k == 0 ? 1.f : 0.65f), col::rim);
                 }
 

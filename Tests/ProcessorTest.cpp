@@ -99,12 +99,35 @@ static void testLibrary (const File& dir, const File& temp)
     CHECK (again.find (dir.getChildFile ("top.wav"), e) && e.analysed, "library: cache reused at once");
 }
 
+// 1.7: the settings move from the ChopShop folder to the Chopcorn one, once; the old folder stays
+static void testMigrateSettings (const File& temp)
+{
+    const auto from = temp.getChildFile ("AppData/ChopShop"), to = temp.getChildFile ("AppData/Chopcorn");
+    CHECK (! ChopShopProcessor::migrateSettings (from, to) && ! to.exists(), "settings: nothing to move, nothing made");
+
+    from.createDirectory();
+    from.getChildFile ("ChopShop.settings").replaceWithText ("<PROPERTIES><VALUE name=\"theme\" val=\"Akane\"/></PROPERTIES>");
+    from.getChildFile ("folder.txt").replaceWithText ("D:\Samples");
+    from.getChildFile ("library.xml").replaceWithText ("<LIBRARY/>");
+    CHECK (ChopShopProcessor::migrateSettings (from, to), "settings: the old folder is moved over");
+    CHECK (to.getChildFile ("Chopcorn.settings").loadFileAsString().contains ("Akane") && ! to.getChildFile ("ChopShop.settings").exists()
+               && to.getChildFile ("folder.txt").loadFileAsString() == "D:\Samples" && to.getChildFile ("library.xml").existsAsFile(),
+           "settings: the window's settings renamed, the library folder and cache kept");
+    CHECK (from.getChildFile ("ChopShop.settings").existsAsFile() && from.getChildFile ("folder.txt").existsAsFile(),
+           "settings: the old folder stays for older versions");
+
+    to.getChildFile ("folder.txt").replaceWithText ("E:\New");
+    CHECK (! ChopShopProcessor::migrateSettings (from, to) && to.getChildFile ("folder.txt").loadFileAsString() == "E:\New",
+           "settings: moved only once; later changes are kept");
+}
+
 static void testProcessor (const File& dir, const File& temp)
 {
     const auto settings = temp.getChildFile ("settings");
     auto p = std::make_unique<ChopShopProcessor> (settings);
     p->setLibraryFolder (dir);
     CHECK (p->library.waitUntilAnalysed (30000), "processor: library ready");
+    CHECK (p->getName() == "Chopcorn", "the plugin is called Chopcorn");
 
     auto layout = p->getBusesLayout();
     CHECK (p->isBusesLayoutSupported (layout), "layout: stereo");
@@ -195,6 +218,7 @@ static void testProcessor (const File& dir, const File& temp)
     const auto wav = p->bounceToTempFile (2);
     set (*p, ids::midiOnly, 0.f);
     CHECK (wav.existsAsFile(), "bounce: file written");
+    CHECK (wav.getFileName().startsWith ("Chopcorn_"), "bounce: the file is named after Chopcorn");
     if (wav.existsAsFile())
     {
         const auto s = readAudioFile (wav);
@@ -383,6 +407,7 @@ int main()
     const auto lib = makeLibrary (temp.getChildFile ("lib"));
 
     testLibrary (lib, temp);
+    testMigrateSettings (temp);
     testProcessor (lib, temp);
     testEffectsThroughProcessor (lib, temp);
     testBounce (lib, temp);

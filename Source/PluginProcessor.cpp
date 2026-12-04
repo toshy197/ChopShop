@@ -9,7 +9,21 @@ using namespace juce;
 
 File ChopShopProcessor::defaultSettingsDir()
 {
-    return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("ChopShop");
+    const auto appData = File::getSpecialLocation (File::userApplicationDataDirectory);
+    const auto dir = appData.getChildFile ("Chopcorn");
+    migrateSettings (appData.getChildFile ("ChopShop"), dir);
+    return dir;
+}
+
+// The plugin was ChopShop until 1.6. Its folder is copied, not moved, so an older version still
+// installed keeps its own; the window's settings file takes the new name.
+bool ChopShopProcessor::migrateSettings (const File& from, const File& to)
+{
+    if (to.exists() || ! from.isDirectory()) return false;
+    if (! from.copyDirectoryTo (to)) return false;
+    const auto old = to.getChildFile ("ChopShop.settings");
+    if (old.existsAsFile()) old.moveFileTo (to.getChildFile ("Chopcorn.settings"));
+    return true;
 }
 
 ChopShopProcessor::ChopShopProcessor (File settingsDir)
@@ -304,7 +318,7 @@ File ChopShopProcessor::bounceToTempFile (int laps)
     for (auto& l : p.loops)
         if (l.loaded()) { name = File::createLegalFileName (l.name); break; }
     const auto f = File::getSpecialLocation (File::tempDirectory)
-                       .getNonexistentChildFile ("ChopShop_" + name + "_" + String (roundToInt (bpm)) + "bpm_" + String (++bounceCounter), ".wav");
+                       .getNonexistentChildFile ("Chopcorn_" + name + "_" + String (roundToInt (bpm)) + "bpm_" + String (++bounceCounter), ".wav");
     return cs::writeWav (f, audio, sr) ? f : File();
 }
 

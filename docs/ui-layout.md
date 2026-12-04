@@ -35,7 +35,7 @@ The default theme's colours, as in the design file; they match `Theme {}` in `So
 | Labels | `#8582a8` |
 | Slice colours | cyan `#5fe0ff` → blue `#5a68ff` → pink `#ff56e8` |
 
-Type: Inter. Loop name 19, BPM line 11, small labels 9 to 10, wordmark 22 bold, letter-spaced.
+Type: Inter. Loop name 19, BPM line 11, small labels 9 to 10, wordmark 22 bold, letter-spaced. Since 1.7 (not in the design file): text of 13 pt and more in Pixelify Sans, the rest in Inter; the wordmark "CHOPCORN" in square pixels (see the footer).
 
 ## Icons
 
@@ -51,7 +51,7 @@ Regions: top bar 0,0 1280 x 100; stage 0,100 1280 x 420; sequence panel 0,520 12
 |---|---|---|
 | Drag Audio to DAW | 16,16 156 x 30 | text at +12; icon 14 px at 149,24 |
 | Chevron (drag options) | 172,16 24 x 30 | icon 16 px |
-| Refresh | 202,16 30 x 30 | icon 16 px. Opens Settings (popover 16,54 360 x 478 with fifteen themes: "Interface size" chips 60 x 26, five a row; a divider at y 140; "Theme" at 148; theme chips 160 x 28 in two columns from y 172, 34 apart, a 30 x 10 palette strip at x 10 and the name at x 50; a divider 34 px above the bottom and the version, 9.5 pt, 26 px above it) |
+| Refresh | 202,16 30 x 30 | icon 16 px. Opens Settings (popover 16,54 360 x 478 with fifteen themes: "Interface size" chips 60 x 26, five a row; a divider at y 140; "Theme" at 148; theme chips 160 x 28 in two columns from y 172, 34 apart, a 30 x 10 palette strip at x 10 and the name at x 50; a divider 34 px above the bottom and the version ("Chopcorn 1.7.0"), 9.5 pt, 26 px above it) |
 | "AUDIO + MIDI SLICER" | 16,59 | small caps, letter-spaced |
 | Transport block | 431,0 418 x 49 | Sound Lib icon 20 px at 446,14, text 474,16; Randomize text 721,16, icon 20 px at 813,14 |
 | Play / Pause | 591,0 98 x 69 | lighter fill; pause bars 6 x 22 at 629,23 and 644,23 |
@@ -150,11 +150,11 @@ Under the lane:
 
 | Element | Box |
 |---|---|
-| "CS" logo | 16,726 27 x 23 |
+| Logo ("CS" in the design; "CC" in 2 px squares since 1.7, icon 26 x 14 at 16,730) | 16,726 27 x 23 |
 | Sequence tab (selected) | 59,716 106 x 44; accent line 66 x 2 at 79,716; text 81,732 |
 | Keyboard | 190,732 |
 | Effects | 292,732 |
-| "CHOPSHOP" wordmark | 516,726 158 x 27 |
+| Wordmark ("CHOPSHOP" in the design; since 1.7 "CHOPCORN" in 3 px squares, 5 x 7 a letter, 2 squares apart: 162 x 21 from x 516, centred on y 738) | 516,726 158 x 27 |
 | Undo, Redo icons 16 px | 1094,729 and 1146,729 |
 | Clear All | 1174,725 90 x 28 |
 

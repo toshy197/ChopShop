@@ -161,6 +161,28 @@ int main (int argc, char** argv)
         }
     }
 
+    {
+        // 1.7: titles (13 pt and up) in Pixelify Sans, smaller text in Inter
+        auto face = [] (const juce::Font& f) { return f.getTypefacePtr() != nullptr ? f.getTypefacePtr()->getName() : juce::String(); };
+        CHECK (face (ui::pt (19.f, ui::Weight::semibold)).startsWith ("Pixelify Sans") && face (ui::pt (13.f)).startsWith ("Pixelify Sans")
+                   && face (ui::pt (12.f)) == "Inter" && face (ui::pt (9.5f, ui::Weight::bold)) == "Inter",
+               "titles in Pixelify Sans, small text in Inter");
+
+        // the wordmark in square pixels: its C stays open where the O is closed
+        CHECK (ui::pixelTextCells ("CHOPCORN") == 54 && ui::pixelTextCells ({}) == 0, "the wordmark is 5 cells a letter, 2 between");
+        juce::Image mark (juce::Image::RGB, 200, 40, true);
+        {
+            juce::Graphics g (mark);
+            g.fillAll (juce::Colours::black);
+            ui::drawPixelText (g, "CO", { 10.f, 20.f }, 3.f, juce::Colours::white);
+        }
+        // C from x 10 to 25, O from 31 to 46; rows 2 to 4 of 7 are y 16.5 to 25.5
+        const bool cOpen = mark.getPixelAt (23, 20).getBrightness() < 0.1f && mark.getPixelAt (11, 20).getBrightness() > 0.9f;
+        const bool oClosed = mark.getPixelAt (44, 20).getBrightness() > 0.9f && mark.getPixelAt (32, 20).getBrightness() > 0.9f;
+        CHECK (cOpen && oClosed, "the wordmark's C is open on the right, the O closed");
+        writeImage (mark, "00_wordmark_check");
+    }
+
     const auto temp = File::getSpecialLocation (File::tempDirectory).getChildFile ("chopshop_ui_" + juce::Uuid().toString());
     const auto libDir = temp.getChildFile ("lib");
     makeLibrary (libDir);
@@ -193,8 +215,11 @@ int main (int argc, char** argv)
             auto* settings = root.overlay != nullptr ? dynamic_cast<ui::SettingsPanel*> (root.overlay->content.get()) : nullptr;
             CHECK (settings != nullptr && settings->sizes[2].isOn(), "the settings button opens Settings, at 100 %");
             CHECK (juce::String (CHOPSHOP_VERSION).matchesWildcard ("*.*.*", true)
-                       && ui::versionText() == "ChopShop " + juce::String (CHOPSHOP_VERSION),
+                       && ui::versionText() == "Chopcorn " + juce::String (CHOPSHOP_VERSION),
                    "Settings names the version");
+            CHECK (ChopShopEditor::settingsFile().getDefaultFile().getFileName() == "Chopcorn.settings"
+                       && ChopShopEditor::settingsFile().getDefaultFile().getParentDirectory().getFileName() == "Chopcorn",
+                   "the window's settings live in the Chopcorn folder");
             if (settings != nullptr)
             {
                 snapshot (*editor, "01a_settings");
@@ -207,12 +232,12 @@ int main (int argc, char** argv)
 
                 // themes: every one listed, a click repaints everything in it, the default comes back
                 CHECK (settings->themeChips.size() == (int) ui::themes().size() && settings->themeChips[0]->isOn(),
-                       "Settings lists the themes, the default chosen");
+                       "Settings lists the themes, the active one chosen");
                 CHECK (settings->getHeight() == ui::SettingsPanel::preferredHeight() && settings->getBottom() < ui::kHeight,
                        "the theme list fits in the panel and the window");
                 {
                     // old themes keep their place; the 1.6 ones follow
-                    const char* names[] { "Default", "Akane", "Koke", "Ruri", "Kyoto dusk", "Moss light", "Aurora field", "Low tide",
+                    const char* names[] { "Original", "Akane", "Koke", "Ruri", "Kyoto dusk", "Moss light", "Aurora field", "Low tide",
                                           "Fuji morning", "Plum ember", "Shrine gate", "Riso halftone", "Halftone cyan", "Night halftone", "Leaf blur" };
                     bool same = ui::themes().size() == std::size (names);
                     for (size_t i = 0; same && i < std::size (names); ++i) same = ui::themes()[i].name == names[i];
@@ -232,8 +257,12 @@ int main (int argc, char** argv)
                 CHECK (root.strip.startBox.findColour (juce::TextEditor::backgroundColourId) == ui::col::lane,
                        "the strip's start box takes the theme too");
                 click (*settings->themeChips[0]);
-                CHECK (ui::activeTheme.name == "Default" && ui::col::space == defaultSpace, "and back to the default");
-                CHECK (! ui::setTheme ("No such theme") && ui::activeTheme.name == "Default", "an unknown theme name gives the default");
+                CHECK (ui::activeTheme.name == "Original" && ui::col::space == defaultSpace, "and back to the original");
+                // 1.7: Fuji morning is the default: for a first start, an unknown name and the old name "Default"
+                CHECK (! ui::setTheme ({}) && ui::activeTheme.name == "Fuji morning", "no saved theme gives Fuji morning");
+                CHECK (! ui::setTheme ("No such theme") && ui::activeTheme.name == "Fuji morning", "an unknown theme name gives Fuji morning");
+                CHECK (! ui::setTheme ("Default") && ui::activeTheme.name == "Fuji morning", "the 1.4 to 1.6 name Default gives Fuji morning");
+                editor->setTheme ("Original");   // the screens below are checked in the design's colours
             }
             root.closeOverlay();
         }
@@ -333,6 +362,42 @@ int main (int argc, char** argv)
         }
         click (root.undo);
         CHECK (cells.size() == 4 && view.pattern.preset == 0, "and undo brings the preset back");
+        {
+            // a cell's waveform is whole and mirrored round one line, as the keyboard strip: below the
+            // tags and the <> tab, clear of the lane's bottom edge
+            const auto shot = grid.createComponentSnapshot (grid.getLocalBounds());
+            const auto ref = patterns::refOf (view, cells[2]);
+            const auto colour = ui::sliceColour (ref.loop, (float) ref.slice / (float) view.loops[(size_t) ref.loop].starts.size());
+            const auto r = grid.cellBounds (2).toNearestInt();
+            int top = shot.getHeight(), bottom = -1, columns = 0;
+            float lowCentre = 1.0e9f, highCentre = -1.0e9f;
+            for (int x = r.getX() + 4; x < r.getRight() - 4; ++x)
+            {
+                int t = -1, b = -1;
+                for (int y = 0; y < shot.getHeight(); ++y)
+                {
+                    const auto p = shot.getPixelAt (x, y);
+                    if (std::abs (p.getRed() - colour.getRed()) <= 24 && std::abs (p.getGreen() - colour.getGreen()) <= 24
+                        && std::abs (p.getBlue() - colour.getBlue()) <= 24)
+                    {
+                        if (t < 0) t = y;
+                        b = y;
+                    }
+                }
+                if (t < 0) continue;
+                ++columns;
+                top = juce::jmin (top, t);
+                bottom = juce::jmax (bottom, b);
+                lowCentre = juce::jmin (lowCentre, (float) (t + b) * 0.5f);
+                highCentre = juce::jmax (highCentre, (float) (t + b) * 0.5f);
+            }
+            CHECK (columns > 10 && top >= (int) ui::CellGrid::kTop + 15 && bottom <= shot.getHeight() - 4
+                       && highCentre - lowCentre <= 1.5f,
+                   "a cell's waveform is whole and balanced round its middle");
+            if (columns <= 10 || bottom > shot.getHeight() - 4 || highCentre - lowCentre > 1.5f)
+                std::printf ("  wave columns %d, top %d, bottom %d of %d, centres %.1f..%.1f\n",
+                             columns, top, bottom, shot.getHeight(), lowCentre, highCentre);
+        }
 
         const float h = (float) grid.getHeight();
         auto mid = [&] (int cell, float x = 0.5f) { const auto r = grid.cellBounds (cell); return juce::Point<float> (r.getX() + r.getWidth() * x, h * 0.55f); };
@@ -1093,9 +1158,9 @@ int main (int argc, char** argv)
                 CHECK (dotted ? (b1 == b0 + 1 && b2 == b1 && b3 == b2 + 1) : b3 == b0,
                        ("theme " + theme.name + ": the dot field is drawn again only for a new size").toRawUTF8());
             }
-            editor->setTheme ("Default");
+            editor->setTheme ("Original");
             CHECK (offShare (paintBackdrop (root.backdrop), { 260, 120, 1000, 380 }, ui::col::space) < 0.005,
-                   "back to the default: stars, no dots left over");
+                   "back to the original: stars, no dots left over");
         }
     }
 

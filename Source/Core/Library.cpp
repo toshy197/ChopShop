@@ -16,7 +16,7 @@ juce::String stamp (const juce::File& f)
 }
 }
 
-Library::Library (juce::File cacheFile) : juce::Thread ("ChopShop library"), cache (std::move (cacheFile)) {}
+Library::Library (juce::File cacheFile) : juce::Thread ("Chopcorn library"), cache (std::move (cacheFile)) {}
 Library::~Library() { stopThread (10000); }
 
 bool Library::analyse (LibraryEntry& e)

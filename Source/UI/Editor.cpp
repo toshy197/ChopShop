@@ -297,7 +297,7 @@ void Backdrop::paint (juce::Graphics& g)
     g.setColour (col::line);
     g.fillRect (0, kBarTop, kWidth, 1);
     drawIcon (g, icons::logo, { 16.f, 730.f, 26.f, 14.f }, col::accent);
-    drawLabel (g, "CHOPSHOP", { 516, kBarTop + 6, 260, 32 }, col::text, 22.f, juce::Justification::centredLeft, Weight::bold, 0.17f);
+    drawPixelText (g, "CHOPCORN", { 516.f, (float) kBarTop + 22.f }, 3.f, col::text);   // 162 x 21, where the 22 pt wordmark was
 }
 
 void LoopInfo::paint (juce::Graphics& g)
@@ -383,7 +383,7 @@ ChopShopEditor::ChopShopEditor (ChopShopProcessor& p) : AudioProcessorEditor (p)
     {
         juce::PropertiesFile settings (settingsFile());
         s = juce::jlimit (0.5f, 3.f, (float) settings.getDoubleValue ("scale", 1.0));
-        ui::setTheme (settings.getValue ("theme", "Default"));
+        ui::setTheme (settings.getValue ("theme", ui::kDefaultTheme));
     }
     look.apply();
     setLookAndFeel (&look);
@@ -407,9 +407,9 @@ ChopShopEditor::ChopShopEditor (ChopShopProcessor& p) : AudioProcessorEditor (p)
 juce::PropertiesFile::Options ChopShopEditor::settingsFile()
 {
     juce::PropertiesFile::Options o;
-    o.applicationName = "ChopShop";
+    o.applicationName = "Chopcorn";
     o.filenameSuffix = ".settings";
-    o.folderName = "ChopShop";
+    o.folderName = "Chopcorn";
     o.osxLibrarySubFolder = "Application Support";
     return o;
 }
