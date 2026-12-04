@@ -35,7 +35,7 @@ The default theme's colours, as in the design file; they match `Theme {}` in `So
 | Labels | `#8582a8` |
 | Slice colours | cyan `#5fe0ff` → blue `#5a68ff` → pink `#ff56e8` |
 
-Type: Inter. Loop name 19, BPM line 11, small labels 9 to 10, wordmark 22 bold, letter-spaced. Since 1.7 (not in the design file): text of 13 pt and more in Pixelify Sans, the rest in Inter; the wordmark "CHOPCORN" in square pixels (see the footer).
+Type: Inter. Loop name 19, BPM line 11, small labels 9 to 10, wordmark 22 bold, letter-spaced. Since 1.7.1 (not in the design file): text of 17 pt and more in Pixelify Sans, all other text (JUCE's menus and text boxes too) in Departure Mono, tooltips in Inter; the wordmark "CHOPCORN" in square pixels (see the footer).
 
 ## Icons
 

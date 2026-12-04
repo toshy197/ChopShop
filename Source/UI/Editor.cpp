@@ -165,7 +165,8 @@ void Root::refresh()
     const auto orbArea = editing ? juce::Rectangle<int> (0, kStageTop, 790, top_ - kStageTop)
                                  : juce::Rectangle<int> (290, kStageTop, 700, top_ - kStageTop);
     if (orbs.getBounds() != orbArea) orbs.setBounds (orbArea);
-    if (info.getBounds() != juce::Rectangle<int> (0, 120, 250, top_ - 120)) info.setBounds (0, 120, 250, top_ - 120);
+    // 290 wide: the hint at its foot, in Departure Mono, needs 255 px (1.7.1); Add a sample starts at 304
+    if (info.getBounds() != juce::Rectangle<int> (0, 120, 290, top_ - 120)) info.setBounds (0, 120, 290, top_ - 120);
     backdrop.panelTop = top_;
 
     top.refresh();
@@ -317,7 +318,7 @@ void LoopInfo::paint (juce::Graphics& g)
         g.fillEllipse (24.f, 91.f, 6.f, 6.f);
         drawLabel (g, juce::String ((int) l.starts.size()) + " slices" + dot + modes[juce::jlimit (0, 4, (int) l.slicing.mode)],
                    { 38, 86, 200, 16 }, col::dim, 10.f);
-        drawLabel (g, "Drag a slice to the sequence or keyboard", { 24, getHeight() - 55, 230, 14 }, col::dim, 10.f);
+        drawLabel (g, "Drag a slice to the sequence or keyboard", { 24, getHeight() - 55, 262, 14 }, col::dim, 10.f);
     }
     drawLabel (g, "0" + juce::String (n) + " / 0" + juce::String (cs::kMaxLoops) + " LOOPS", { 24, getHeight() - 33, 200, 12 },
                col::faint, 9.f, juce::Justification::centredLeft, Weight::medium, 0.02f);

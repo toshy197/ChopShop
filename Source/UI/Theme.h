@@ -258,25 +258,33 @@ inline juce::Colour& star = activeTheme.star;
 }
 
 //==============================================================================
-// Two faces, built into the binary, both under the SIL Open Font License (Resources/fonts/OFL.txt and
-// OFL-PixelifySans.txt): Pixelify Sans for titles, from 13 pt up (the owner's pick in 1.7), and Inter
-// for everything smaller, where a pixel face stops being readable.
+// Three faces, built into the binary, all under the SIL Open Font License (Resources/fonts/OFL*.txt):
+// Pixelify Sans for titles from 17 pt, Departure Mono for every other text (the owner's picks in
+// 1.7.1: Pixelify's strokes blur below 17 pt, Departure Mono is drawn for small sizes), and Inter for
+// tooltips only. Departure Mono has one weight; the weights below choose Pixelify's.
 enum class Weight { regular = 0, medium, semibold, bold };
-constexpr float kTitlePoints = 13.f;
+constexpr float kTitlePoints = 17.f;
 
-inline juce::Typeface::Ptr typeface (Weight w, float points = 0.f)
+inline juce::Typeface::Ptr inter (Weight w)
 {
-    static const juce::Typeface::Ptr inter[] {
+    static const juce::Typeface::Ptr faces[] {
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterRegular_ttf, ChopShopFonts::InterRegular_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterMedium_ttf, ChopShopFonts::InterMedium_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterSemiBold_ttf, ChopShopFonts::InterSemiBold_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::InterBold_ttf, ChopShopFonts::InterBold_ttfSize) };
+    return faces[(int) w];
+}
+
+inline juce::Typeface::Ptr typeface (Weight w, float points = 0.f)
+{
+    static const juce::Typeface::Ptr mono =
+        juce::Typeface::createSystemTypefaceFor (ChopShopFonts::DepartureMonoRegular_otf, ChopShopFonts::DepartureMonoRegular_otfSize);
     static const juce::Typeface::Ptr pixel[] {
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::PixelifySansRegular_ttf, ChopShopFonts::PixelifySansRegular_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::PixelifySansMedium_ttf, ChopShopFonts::PixelifySansMedium_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::PixelifySansSemiBold_ttf, ChopShopFonts::PixelifySansSemiBold_ttfSize),
         juce::Typeface::createSystemTypefaceFor (ChopShopFonts::PixelifySansBold_ttf, ChopShopFonts::PixelifySansBold_ttfSize) };
-    return (points >= kTitlePoints ? pixel : inter)[(int) w];
+    return points >= kTitlePoints ? pixel[(int) w] : mono;
 }
 
 // Design sizes are point sizes; `tracking` spreads capitals as in the design's small labels.
@@ -326,11 +334,26 @@ inline void drawPixelText (juce::Graphics& g, const juce::String& s, juce::Point
     g.fillRectList (squares);
 }
 
+// The UI test turns this on: every text that does not fit the box it is drawn in is listed.
+inline bool recordOverflow = false;
+inline juce::StringArray overflowed;
+
+inline void noteFit (const juce::Font& f, const juce::String& s, juce::Rectangle<int> r)
+{
+    if (! recordOverflow) return;
+    const float w = juce::GlyphArrangement::getStringWidth (f, s);
+    if (w > (float) r.getWidth() + 0.5f)
+        overflowed.addIfNotAlreadyThere (s + "  (" + juce::String (w, 1) + " px in " + juce::String (r.getWidth()) + ", "
+                                         + juce::String (f.getHeightInPoints(), 1) + " pt)");
+}
+
 inline void drawLabel (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, juce::Colour c, float size,
                        juce::Justification j = juce::Justification::centredLeft, Weight w = Weight::regular, float tracking = 0.f)
 {
+    const auto f = pt (size, w, tracking);
+    noteFit (f, s, r);
     g.setColour (c);
-    g.setFont (pt (size, w, tracking));
+    g.setFont (f);
     g.drawText (s, r, j, true);
 }
 
@@ -398,8 +421,10 @@ inline juce::Font font (float size, bool bold = false)
 inline void drawText (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, juce::Colour c,
                       float size = 13.f, juce::Justification j = juce::Justification::centred, bool bold = false)
 {
+    const auto f = font (size, bold);
+    noteFit (f, s, r);
     g.setColour (c);
-    g.setFont (font (size, bold));
+    g.setFont (f);
     g.drawText (s, r, j, true);
 }
 
@@ -470,8 +495,36 @@ struct LookAndFeel : juce::LookAndFeel_V4
 {
     LookAndFeel()
     {
-        setDefaultSansSerifTypeface (typeface (Weight::regular));
+        setDefaultSansSerifTypeface (typeface (Weight::regular));   // menus and text boxes: Departure Mono
         apply();
+    }
+
+    // Tooltips stay in Inter (the owner's call in 1.7.1), laid out as JUCE's own: 13 px, up to 400 px a line.
+    static juce::Font tooltipFont() { return juce::Font (juce::FontOptions (inter (Weight::semibold)).withHeight (13.f)); }
+    static juce::TextLayout tooltipLayout (const juce::String& text, juce::Colour c)
+    {
+        juce::AttributedString s;
+        s.setJustification (juce::Justification::centred);
+        s.append (text, tooltipFont(), c);
+        juce::TextLayout tl;
+        tl.createLayoutWithBalancedLineLengths (s, 400.f);
+        return tl;
+    }
+    juce::Rectangle<int> getTooltipBounds (const juce::String& tip, juce::Point<int> at, juce::Rectangle<int> parent) override
+    {
+        const auto tl = tooltipLayout (tip, juce::Colours::black);
+        const int w = (int) (tl.getWidth() + 14.f), h = (int) (tl.getHeight() + 6.f);
+        return juce::Rectangle<int> (at.x > parent.getCentreX() ? at.x - (w + 12) : at.x + 24,
+                                     at.y > parent.getCentreY() ? at.y - (h + 6) : at.y + 6, w, h).constrainedWithin (parent);
+    }
+    void drawTooltip (juce::Graphics& g, const juce::String& text, int width, int height) override
+    {
+        const auto r = juce::Rectangle<int> (width, height).toFloat();
+        g.setColour (findColour (juce::TooltipWindow::backgroundColourId));
+        g.fillRoundedRectangle (r, 5.f);
+        g.setColour (findColour (juce::TooltipWindow::outlineColourId));
+        g.drawRoundedRectangle (r.reduced (0.5f), 5.f, 1.f);
+        tooltipLayout (text, findColour (juce::TooltipWindow::textColourId)).draw (g, r);
     }
     // the active theme's colours for JUCE's own widgets; again after a theme change
     void apply()

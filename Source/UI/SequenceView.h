@@ -791,7 +791,7 @@ struct RndClearPanel : Popover
         everything.onClick = [this, randomise] { ctx.edit ([&] (cs::Project& p) { for (int i = 0; i < 4; ++i) randomise[(size_t) i] (p); }); };
         clearAll.onClick = [this] { ctx.edit (pat::clearModifiers); };
         clearSequence.onClick = [this] { ctx.selectedCell = -1; ctx.edit (pat::clearSequence); };
-        sparkle (everything, 14, 16);
+        sparkle (everything, 8, 10);
         clearAll.text (10.f, col::soft);
         clearSequence.text (10.f, col::soft);
         for (auto* comp : std::initializer_list<juce::Component*> { &fadeIn, &fadeOut, &everything, &clearAll, &clearSequence })
@@ -866,7 +866,7 @@ struct PresetPanel : Popover
 
     explicit PresetPanel (Context& c) : Popover ("Patterns", false), ctx (c)
     {
-        RndClearPanel::sparkle (randomize, 30, 30);
+        RndClearPanel::sparkle (randomize, 24, 24);
         randomize.text (11.f, col::soft);
         randomize.onClick = [this] { randomizeNow(); };
         randomize.setTooltip ("A new rhythm of the feel in view, or a pattern of the group in view");
@@ -1427,7 +1427,7 @@ struct SequenceView : juce::Component
         {
             title = pat::refExists (ctx.view, ref) ? "SLICE " + juce::String (ref.slice + 1) + (ctx.view.loadedCount() > 1 ? dot + "LOOP " + juce::String (ref.loop + 1) : juce::String())
                                                    : juce::String (c->locked ? "LOCKED GAP" : "EMPTY");
-            hint = "Selected" + dot + "drag to move" + dot + "right-click to lock";
+            hint = "Drag: move" + dot + "right-click: lock";   // 210 px left of the cell bar
         }
         drawLabel (g, title, { 16, 157, 400, 14 }, col::accent, 9.f, juce::Justification::centredLeft, Weight::semibold, 0.1f);
         drawLabel (g, hint, { 16, 174, c != nullptr ? 210 : 1100, 14 }, col::dim, 9.f);

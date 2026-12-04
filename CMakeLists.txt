@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ChopShop VERSION 1.7.0 LANGUAGES C CXX)
+project(ChopShop VERSION 1.7.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,7 +47,7 @@ target_link_libraries(ChopShopCore INTERFACE
     juce::juce_audio_basics juce::juce_audio_formats juce::juce_core
     juce::juce_data_structures juce::juce_dsp)
 
-# ---- interface fonts: Inter and Pixelify Sans (SIL Open Font License, Resources/fonts/OFL*.txt), built into the binary
+# ---- interface fonts: Inter, Pixelify Sans and Departure Mono (SIL Open Font License, Resources/fonts/OFL*.txt), built into the binary
 juce_add_binary_data(ChopShopFonts
     HEADER_NAME ChopShopFonts.h
     NAMESPACE ChopShopFonts
@@ -59,7 +59,8 @@ juce_add_binary_data(ChopShopFonts
         Resources/fonts/PixelifySans-Regular.ttf
         Resources/fonts/PixelifySans-Medium.ttf
         Resources/fonts/PixelifySans-SemiBold.ttf
-        Resources/fonts/PixelifySans-Bold.ttf)
+        Resources/fonts/PixelifySans-Bold.ttf
+        Resources/fonts/DepartureMono-Regular.otf)
 
 # ---- icons: SVG files exported from the design file (Resources/icons), read at run time
 file(GLOB CHOPSHOP_ICONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Resources/icons/*.svg)

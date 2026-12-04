@@ -245,8 +245,8 @@ struct KeyboardView : juce::Component, juce::DragAndDropTarget
 
     void resized() override
     {
-        shuffle.setBounds (16, 9, 139, 26);
-        reset.setBounds (163, 9, 108, 26);
+        shuffle.setBounds (16, 9, 145, 26);
+        reset.setBounds (169, 9, 114, 26);   // the hint starts at 298
         lower.setBounds (16, 44, 27, 16);
         higher.setBounds (1237, 44, 27, 16);
     }

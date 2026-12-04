@@ -162,11 +162,16 @@ int main (int argc, char** argv)
     }
 
     {
-        // 1.7: titles (13 pt and up) in Pixelify Sans, smaller text in Inter
+        // 1.7.1: titles (17 pt and up) in Pixelify Sans, every other text in Departure Mono, tooltips in Inter
         auto face = [] (const juce::Font& f) { return f.getTypefacePtr() != nullptr ? f.getTypefacePtr()->getName() : juce::String(); };
-        CHECK (face (ui::pt (19.f, ui::Weight::semibold)).startsWith ("Pixelify Sans") && face (ui::pt (13.f)).startsWith ("Pixelify Sans")
-                   && face (ui::pt (12.f)) == "Inter" && face (ui::pt (9.5f, ui::Weight::bold)) == "Inter",
-               "titles in Pixelify Sans, small text in Inter");
+        CHECK (face (ui::pt (19.f, ui::Weight::semibold)).startsWith ("Pixelify Sans") && face (ui::pt (17.f)).startsWith ("Pixelify Sans")
+                   && face (ui::pt (16.f)).startsWith ("Departure Mono") && face (ui::pt (9.5f, ui::Weight::bold)).startsWith ("Departure Mono")
+                   && face (ui::font (13.f)).startsWith ("Departure Mono"),
+               "titles in Pixelify Sans, other text in Departure Mono");
+        ui::LookAndFeel look;
+        CHECK (face (juce::Font (juce::FontOptions (look.getTypefaceForFont (juce::Font (juce::FontOptions (12.f)))))).startsWith ("Departure Mono"),
+               "JUCE's own widgets (menus, text boxes) in Departure Mono");
+        CHECK (face (ui::LookAndFeel::tooltipFont()) == "Inter", "tooltips stay in Inter");
 
         // the wordmark in square pixels: its C stays open where the O is closed
         CHECK (ui::pixelTextCells ("CHOPCORN") == 54 && ui::pixelTextCells ({}) == 0, "the wordmark is 5 cells a letter, 2 between");
@@ -188,6 +193,7 @@ int main (int argc, char** argv)
     makeLibrary (libDir);
 
     ChopShopEditor::rememberSettings = false;   // the size and theme the user picked stay out of the tests
+    ui::recordOverflow = true;                  // every label drawn from here on is checked for fitting its box
     {
         ChopShopProcessor proc (temp.getChildFile ("settings"));
         proc.setPlayConfigDetails (0, 2, kSr, 256);
@@ -201,6 +207,15 @@ int main (int argc, char** argv)
         auto& grid = root.sequence.grid;
 
         CHECK (root.orbs.choose.isVisible(), "empty state offers a loop");
+        {
+            // 1.7.1: Drag Audio's text stops short of its icon, for one pass and for eight
+            auto& drag = root.top.drag;
+            const bool clear = drag.labelArea().getRight() + 4 <= drag.iconArea().getX();
+            drag.laps = 8;
+            drag.createComponentSnapshot (drag.getLocalBounds());   // the fit check sees the "x8" text
+            drag.laps = 1;
+            CHECK (clear && ! ui::overflowed.joinIntoString ("|").contains ("Drag"), "Drag Audio's text clears its icon");
+        }
         snapshot (*editor, "01_empty");
 
         {
@@ -293,7 +308,7 @@ int main (int argc, char** argv)
         {
             const auto label = ui::AddSample::labelArea();
             CHECK (label.getY() >= ui::AddSample::kCircle
-                       && juce::GlyphArrangement::getStringWidth (ui::pt (9.5f), "Add a sample") <= (float) label.getWidth()
+                       && juce::GlyphArrangement::getStringWidth (ui::pt (ui::AddSample::kLabelPoints), "Add a sample") <= (float) label.getWidth()
                        && root.addSample.getHeight() >= label.getBottom(),
                    "Add a sample: the label sits under the circle and fits");
             CHECK (root.addSample.getY() + ui::AddSample::kCircle / 2
@@ -1162,6 +1177,16 @@ int main (int argc, char** argv)
             CHECK (offShare (paintBackdrop (root.backdrop), { 260, 120, 1000, 380 }, ui::col::space) < 0.005,
                    "back to the original: stars, no dots left over");
         }
+    }
+
+    // 1.7.1: Departure Mono is wider than Inter; no label of ours may be cut short or run out of its box,
+    // apart from names the user gives (loops, files, folders), which are shortened on purpose
+    {
+        juce::StringArray cut;
+        for (const auto& s : ui::overflowed)
+            cut.add (s);
+        for (const auto& s : cut) std::printf ("  does not fit: \"%s\"\n", s.toRawUTF8());
+        CHECK (cut.isEmpty(), "every label fits its box");
     }
 
     temp.deleteRecursively();

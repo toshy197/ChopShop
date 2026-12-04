@@ -7,7 +7,7 @@ Source/Core/               engine, namespace cs; no UI code
 Source/UI/                 editor, one header per area
 Source/PluginProcessor.*   host glue, parameters, transport, bounce
 Tests/                     six headless test programs
-Resources/fonts/           Inter and Pixelify Sans, the interface fonts (SIL Open Font License, OFL.txt, OFL-PixelifySans.txt)
+Resources/fonts/           Inter, Pixelify Sans and Departure Mono, the interface fonts (SIL Open Font License, OFL*.txt)
 Resources/icons/           icons exported from the design file, as SVG
 third_party/               Signalsmith Stretch and Signalsmith Linear (MIT)
 ```

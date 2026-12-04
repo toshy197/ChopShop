@@ -86,7 +86,7 @@ The `...` button next to the macros opens the Rnd Pitch settings:
 - Laid out from the design file: a loop column on the left (name, tempo, key, slice count, *+ Add loop*, loop count), the circles in a corner frame, the five Performance knobs, and the sequence below.
 - The sliders button right of the length lock shows or hides the grid settings (Swing through the lock), to keep the bar tidy.
 - The selected cell has its fade and gate handles and a bar with bus sends, pitch, repeats, gate, gain, lock, shuffle, copy and delete.
-- Icons are the design file's SVG exports (`Resources/icons`). Titles (13 pt and up) are in Pixelify Sans, smaller text in Inter; the CHOPCORN wordmark in the footer is drawn in square pixels. All are built into the plugin.
+- Icons are the design file's SVG exports (`Resources/icons`). Titles (17 pt and up) are in Pixelify Sans, every other text in Departure Mono, tooltips in Inter; the CHOPCORN wordmark in the footer is drawn in square pixels. All are built into the plugin.
 - Since 1.1 every screen follows the design file: the Keyboard and Effects tabs, the loop settings and slice strip, the library and the popovers.
 
 **Getting audio out**

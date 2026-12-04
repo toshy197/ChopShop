@@ -76,6 +76,7 @@ struct AddSample : juce::Component, juce::SettableTooltipClient
     static constexpr int kCircle = 72;
     static juce::Rectangle<int> labelArea() { return { 0, kCircle + 6, kCircle, 13 }; }
     static constexpr int kFullHeight = kCircle + 6 + 13;   // circle, gap, label
+    static constexpr float kLabelPoints = 9.f;             // 9.5 until 1.7; Departure Mono is wider
     std::function<void()> onClick;
 
     AddSample() { setTooltip ("Load another loop, up to four: from the Sound Lib, or drop a file outside the circles"); }
@@ -92,7 +93,7 @@ struct AddSample : juce::Component, juce::SettableTooltipClient
         g.setColour (col::accent);
         g.fillRoundedRectangle (c.x - 8.f, c.y - 1.f, 16.f, 2.f, 1.f);
         g.fillRoundedRectangle (c.x - 1.f, c.y - 8.f, 2.f, 16.f, 1.f);
-        drawLabel (g, "Add a sample", labelArea(), over ? col::text : col::soft, 9.5f, juce::Justification::centred);
+        drawLabel (g, "Add a sample", labelArea(), over ? col::text : col::soft, kLabelPoints, juce::Justification::centred);
     }
     bool hitTest (int x, int y) override
     {

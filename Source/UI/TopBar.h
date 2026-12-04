@@ -22,11 +22,19 @@ struct DragAudioButton : juce::Component, juce::SettableTooltipClient
     {
         const bool usable = ctx.view.loadedCount() > 0;
         rbox (g, getLocalBounds().toFloat(), isMouseOver() && usable ? col::panel.brighter (0.12f) : col::panel);
-        auto r = getLocalBounds().reduced (12, 0);
-        drawIconAt (g, icons::drag, { (float) getWidth() - 16.f, (float) getHeight() * 0.5f }, usable ? col::accent : col::faint);
-        r.removeFromRight (12);
-        drawLabel (g, laps > 1 ? "Drag Audio to DAW  x" + juce::String (laps) : juce::String ("Drag Audio to DAW"), r,
-                   usable ? col::text : col::faint, 11.f, juce::Justification::centredLeft, Weight::medium);
+        drawIconAt (g, icons::drag, iconArea().getCentre(), usable ? col::accent : col::faint);
+        drawLabel (g, laps > 1 ? "Drag to DAW " + juce::String::fromUTF8 ("\xc3\x97") + juce::String (laps) : juce::String ("Drag Audio to DAW"),
+                   labelArea(), usable ? col::text : col::faint, 10.f, juce::Justification::centredLeft, Weight::medium);
+    }
+    // the icon centred 16 px from the right; the text from 12 px, ending 6 px before the icon
+    juce::Rectangle<float> iconArea() const
+    {
+        const auto size = iconSize (icons::drag);
+        return juce::Rectangle<float> (size.x, size.y).withCentre ({ (float) getWidth() - 16.f, (float) getHeight() * 0.5f });
+    }
+    juce::Rectangle<int> labelArea() const
+    {
+        return getLocalBounds().withLeft (12).withRight ((int) std::floor (iconArea().getX()) - 6);
     }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override  { repaint(); }
@@ -306,7 +314,8 @@ struct TopBar : juce::Component
             const auto st = pitch.show (pitch.get());
             if (key < 0) return st;
             const auto name = cs::keyName (((key + ctx.view.globalPitch) % 12 + 12) % 12, cs::masterKeyIsMajor (ctx.view));
-            return ctx.view.globalPitch == 0 ? name : name + "  " + st;
+            // "F# Maj +3": the key and the shift fit the dial's 60 px; the tooltip says they are semitones
+            return ctx.view.globalPitch == 0 ? name : name + " " + st.upToLastOccurrenceOf (" st", false, false);
         };
         pitch.setTooltip ("Pitch of every loop, in semitones; the key it lands in shows below");
         ctx.attach (out, ids::gain);
